@@ -83,7 +83,7 @@
   ],
   "build_directory": "D:\\cs2-build-cache-126cd016dea0\\android_integration\\ffmpeg\\build\\arm64-v8a",
   "shim_build_source": "D:\\cs2-build-cache-126cd016dea0\\android_integration\\ffmpeg\\adapter\\cs2_media.c",
-  "shim_source_sha256": "db5526fe3324a7777126a840ab9b3473d2e9618c27bed7f1bb951b83a37d6db3",
+  "shim_source_sha256": "d5ad103f55d5ab3bf2b993cbc731c71f670c006e4a4f6919257329d0415840a6",
   "shim_header_sha256": "11924d9de23ce26486487ce7d98b6b8ab88bcd1a843a3c577c1fcbd3a15de2f4",
   "install_prefix": "D:\\cs2-build-cache-126cd016dea0\\android_integration\\ffmpeg\\install\\arm64-v8a",
   "runtime_libraries": [
