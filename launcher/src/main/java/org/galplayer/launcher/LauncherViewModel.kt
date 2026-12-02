@@ -101,6 +101,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 store.addRoot(root)
                 val added = mergeBatch(batch)
+                val removed = removeMissingGames(batch.games.map { it.id }.toSet())
                 if (store.settings.value.autoCover) {
                     batch.games.forEach { game ->
                         store.games.value.firstOrNull {
@@ -111,6 +112,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 val message = buildString {
                     append("发现 ${batch.games.size} 个游戏，新增 $added 个")
+                    if (removed > 0) append("，自动清理 $removed 个已删除目录")
                     if (batch.unreadable > 0) append("，${batch.unreadable} 个目录不可读")
                 }
                 setOperation { it.copy(message = message) }
@@ -137,6 +139,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             var unreadable = 0
             var failed = 0
             val foundIds = mutableSetOf<String>()
+            val scannedRoots = mutableSetOf<String>()
             try {
                 roots.forEach { root ->
                     try {
@@ -144,13 +147,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         added += mergeBatch(batch)
                         unreadable += batch.unreadable
                         foundIds += batch.games.map { it.id }
+                        scannedRoots += root.uri
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         failed++
                     }
                 }
-                store.markUnavailableExcept(roots.map { it.uri }.toSet(), foundIds)
+                store.markUnavailableExcept(scannedRoots, foundIds)
+                val removed = removeMissingGames(foundIds)
                 val coverOutcomes = if (refreshAutomaticCovers && store.settings.value.autoCover) {
                     automaticCoverTargets().map { fetchAutomatic(it) }
                 } else {
@@ -158,12 +163,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 setOperation {
                     it.copy(message = "刷新完成，新增 $added 个；$unreadable 个目录不可读，$failed 个根目录扫描失败" +
+                        (if (removed > 0) "；自动清理 $removed 个已删除目录" else "") +
                         coverOutcomeSummary(coverOutcomes))
                 }
             } finally {
                 setOperation { it.copy(scanning = false) }
             }
         }
+    }
+
+    private suspend fun removeMissingGames(foundIds: Set<String>): Int {
+        val missing = scanner.missingGameIds(store.games.value.filter { it.id !in foundIds })
+        val removed = store.removeGames(missing)
+        withContext(Dispatchers.IO) { removed.forEach { artwork.clearFor(it.id) } }
+        return removed.size
     }
 
     fun launchGame(game: GameEntry) {

@@ -91,6 +91,13 @@ class LauncherStore(context: Context) {
     }
 
     @Synchronized
+    fun removeGames(ids: Set<String>): List<GameEntry> {
+        val removed = gamesState.value.filter { it.id in ids }
+        if (removed.isNotEmpty()) putGames(gamesState.value.filterNot { it.id in ids })
+        return removed
+    }
+
+    @Synchronized
     fun markUnavailableExcept(rootUris: Set<String>, foundIds: Set<String>) {
         putGames(gamesState.value.map { game ->
             if (game.rootUri in rootUris && game.id !in foundIds) game.copy(available = false) else game

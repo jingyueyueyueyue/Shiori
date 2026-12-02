@@ -90,6 +90,11 @@ class GameScanner(context: Context) {
         metadataExtractor.extract(tree, game.documentId, name, game.engine)
     }
 
+    suspend fun missingGameIds(games: List<GameEntry>): Set<String> = withContext(Dispatchers.IO) {
+        games.filter { reader.directoryExists(Uri.parse(it.treeUri), it.documentId) == false }
+            .mapTo(mutableSetOf()) { it.id }
+    }
+
     private fun authorizedParent(selected: Folder): Folder? {
         val separator = selected.documentId.lastIndexOf('/').let { slash ->
             if (slash >= 0) slash else selected.documentId.indexOf(':') + 1

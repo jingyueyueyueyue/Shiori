@@ -76,5 +76,6 @@ class LauncherActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.reloadTranslation()
+        viewModel.refresh(refreshAutomaticCovers = false)
     }
 }

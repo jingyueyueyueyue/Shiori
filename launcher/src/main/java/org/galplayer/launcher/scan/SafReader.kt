@@ -16,6 +16,32 @@ data class SafDocument(
 }
 
 class SafReader(private val resolver: ContentResolver) {
+    /** null means access/provider failure, so a temporary outage cannot erase a library entry. */
+    fun directoryExists(tree: Uri, documentId: String): Boolean? {
+        // ExternalStorageProvider may reject a missing child URI before query
+        // reaches it. An accessible parent's listing establishes absence too.
+        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val parentId = documentId.substringBeforeLast('/', "")
+        if (parentId == rootId || parentId.startsWith("$rootId/")) {
+            try {
+                return children(tree, parentId).firstOrNull { it.id == documentId }?.directory ?: false
+            } catch (_: Exception) {
+                // Preserve the entry if neither the parent nor target is readable.
+            }
+        }
+        val document = DocumentsContract.buildDocumentUriUsingTree(tree, documentId)
+        return try {
+            resolver.query(document, PROJECTION, null, null, null)?.use { cursor ->
+                cursor.moveToFirst() && cursor.getString(cursor.getColumnIndexOrThrow(
+                    DocumentsContract.Document.COLUMN_MIME_TYPE)) == DocumentsContract.Document.MIME_TYPE_DIR
+            }
+        } catch (_: java.io.FileNotFoundException) {
+            false
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun children(tree: Uri, documentId: String): List<SafDocument> {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, documentId)
         val result = mutableListOf<SafDocument>()
