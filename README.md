@@ -9,7 +9,7 @@
 
 [下载测试安装包（Releases）](https://github.com/jingyueyueyueyue/Shiori/releases)
 
-> 当前发布的 `v1.5` 为 Debug 签名的 `arm64-v8a` 测试版本，仅供体验与测试。
+> 当前发布的 `v1.5.1` 为 Debug 签名的 `arm64-v8a` 测试版本，仅供体验与测试。
 
 ## 为什么选择 Shiori？
 
@@ -89,6 +89,7 @@
 20. 秘密游戏：反叛（汉化版 A 线）
 21. 灰色的乐园FHD（グリザイア リマスタードボックス スタンダードエディション）
 22. 戦国†恋姫X ～乙女絢爛☆戦国絵巻～ 
+23. [战国†恋姬EX一～奥州独眼龙篇](https://www.moyu.moe/galgame/2445?tab=resource)（盒装版，Android 平板序章与后续剧情实测）
 
 > 另包含 CatSystem2 官方引擎示例 `cs2_full_v401`（用于基础功能与存读档测试）。
 
