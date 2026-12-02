@@ -62,9 +62,8 @@
 16. Narcissu Zero
 17. そして煌めく乙女と秘密^5
 
-### CatSystem2 引擎已测试游戏（20 款 · PC 端主测，Android 持续适配中）
+### CatSystem2 引擎已测试游戏（23 款 · PC 端主测，Android 持续适配中）
 
-> 其中前 19 款已在 PC 端跑通至少一条结局并完成存档冷读验证，《祝福のカンパネラ》正在推进后续剧情验证；`ISLAND` 等作品已开展 Android 真机启动与剧情推进测试。
 
 1. ネコぱら vol.3（NEKOPARA Vol.3 Steam 版）
 2. Happiness！2 樱花盛典
