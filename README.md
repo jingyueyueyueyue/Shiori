@@ -9,7 +9,9 @@
 
 [下载测试安装包（Releases）](https://github.com/jingyueyueyueyue/Shiori/releases)
 
-> 当前发布的 `v1.5.1` 为 Debug 签名的 `arm64-v8a` 测试版本，仅供体验与测试。
+> 当前发布的 `v1.5.2` 为 Debug 签名的 `arm64-v8a` 测试版本，仅供体验与测试。
+
+2026-12-03 本地统一构建已同步最新 CS2 原生库及匹配的 HostWire 宿主，并合入 Majiro 背景/读档转场准备阶段提前上屏修复。根工作区 `scripts/build/build_shiori_performance.py --reuse-native --sync-cs2` 负责统一打包；校验 Majiro 运行时和全部 CS2/media 库的包内字节，检查桥接协议配套源码。`engine-cs2/src/main/cpp/` 保存预编译 CS2 库对应的桥接源码、ABI 头与 schema。
 
 ## 为什么选择 Shiori？
 

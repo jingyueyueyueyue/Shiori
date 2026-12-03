@@ -15,7 +15,15 @@ data class SafDocument(
     val uri: Uri get() = DocumentsContract.buildDocumentUriUsingTree(tree, id)
 }
 
-class SafReader(private val resolver: ContentResolver) {
+class SafReader private constructor(
+    private val resolver: ContentResolver,
+    private val listings: DirectoryListings?,
+) {
+    constructor(resolver: ContentResolver) : this(resolver, null)
+
+    /** A fresh bounded snapshot for one sequential scan/check, never shared across refreshes. */
+    fun forOperation(): SafReader = SafReader(resolver, DirectoryListings())
+
     /** null means access/provider failure, so a temporary outage cannot erase a library entry. */
     fun directoryExists(tree: Uri, documentId: String): Boolean? {
         // ExternalStorageProvider may reject a missing child URI before query
@@ -43,6 +51,8 @@ class SafReader(private val resolver: ContentResolver) {
     }
 
     fun children(tree: Uri, documentId: String): List<SafDocument> {
+        val key = tree.toString() to documentId
+        listings?.get(key)?.let { return it }
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, documentId)
         val result = mutableListOf<SafDocument>()
         resolver.query(childrenUri, PROJECTION, null, null, null)?.use { cursor ->
@@ -61,7 +71,10 @@ class SafReader(private val resolver: ContentResolver) {
                 )
             }
         } ?: throw IOException("无法读取目录")
-        return result.sortedWith(compareBy<SafDocument> { it.name.lowercase() }.thenBy { it.id })
+        val sorted = result.sortedWith(compareBy<SafDocument> { it.name.lowercase() }.thenBy { it.id })
+        // Only successful provider reads are reusable; transient failures remain retryable.
+        listings?.put(key, sorted)
+        return sorted
     }
 
     fun readBytes(document: SafDocument, maximumBytes: Int): ByteArray {
@@ -134,6 +147,31 @@ class SafReader(private val resolver: ContentResolver) {
             documentId = current.id
         }
         return current
+    }
+
+    private class DirectoryListings {
+        private val entries = LinkedHashMap<Pair<String, String>, List<SafDocument>>(16, .75f, true)
+        private var documentCount = 0
+
+        operator fun get(key: Pair<String, String>): List<SafDocument>? = entries[key]
+
+        fun put(key: Pair<String, String>, documents: List<SafDocument>) {
+            // Huge flat folders may contain tens of thousands of files; do not retain them.
+            if (documents.size > MAX_DOCUMENTS) return
+            entries.remove(key)?.let { documentCount -= it.size }
+            val oldest = entries.entries.iterator()
+            while (oldest.hasNext() && (entries.size >= MAX_DIRECTORIES || documentCount + documents.size > MAX_DOCUMENTS)) {
+                documentCount -= oldest.next().value.size
+                oldest.remove()
+            }
+            entries[key] = documents
+            documentCount += documents.size
+        }
+
+        private companion object {
+            const val MAX_DIRECTORIES = 128
+            const val MAX_DOCUMENTS = 16_384
+        }
     }
 
     private companion object {

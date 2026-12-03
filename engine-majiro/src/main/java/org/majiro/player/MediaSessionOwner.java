@@ -50,6 +50,13 @@ final class MediaSessionOwner<T extends MediaSessionOwner.Resource> {
         synchronized(this){++generation;previous=current;current=null;if(previous!=null)closing=previous;}
         if(previous!=null)previous.close();
     }
+    boolean stop(T expected) {
+        synchronized(this) {
+            if(current!=expected)return false;
+            ++generation;current=null;closing=expected;
+        }
+        expected.close();return true;
+    }
     boolean stopAndAwait(long timeoutMs) throws InterruptedException {
         stop();
         final T previous;

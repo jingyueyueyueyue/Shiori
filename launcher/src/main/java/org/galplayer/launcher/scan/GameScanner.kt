@@ -24,10 +24,11 @@ data class ScanBatch(
 class GameScanner(context: Context) {
     private val appContext = context.applicationContext
     private val reader = SafReader(appContext.contentResolver)
-    private val detector = EngineDetector(reader)
-    private val metadataExtractor = MetadataExtractor(reader)
 
     suspend fun scan(root: ScanRoot): ScanBatch = withContext(Dispatchers.IO) {
+        val reader = reader.forOperation()
+        val detector = EngineDetector(reader)
+        val metadataExtractor = MetadataExtractor(reader)
         val tree = Uri.parse(root.uri)
         val documentId = DocumentsContract.getTreeDocumentId(tree)
         val rootName = DocumentFile.fromTreeUri(appContext, tree)?.name
@@ -51,7 +52,7 @@ class GameScanner(context: Context) {
             }
             if (detection != null) {
                 val resolved = if (root.recursive.not() && folder.name.equals("system", true) && detection.engine == EngineType.CATSYSTEM2) {
-                    authorizedParent(folder) ?: folder
+                    authorizedParent(folder, reader) ?: folder
                 } else folder
                 val resolvedDetection = if (resolved == folder) detection else detector.detect(resolved.tree, resolved.documentId) ?: detection
                 val gameId = GameIdentity.id(resolved.tree, resolved.documentId)
@@ -84,6 +85,7 @@ class GameScanner(context: Context) {
     }
 
     suspend fun metadataFor(game: GameEntry): LocalMetadata = withContext(Dispatchers.IO) {
+        val metadataExtractor = MetadataExtractor(reader.forOperation())
         val tree = Uri.parse(game.treeUri)
         val name = DocumentFile.fromTreeUri(appContext, tree)?.name
             ?: game.documentId.substringAfter(':').substringAfterLast('/')
@@ -91,11 +93,12 @@ class GameScanner(context: Context) {
     }
 
     suspend fun missingGameIds(games: List<GameEntry>): Set<String> = withContext(Dispatchers.IO) {
+        val reader = reader.forOperation()
         games.filter { reader.directoryExists(Uri.parse(it.treeUri), it.documentId) == false }
             .mapTo(mutableSetOf()) { it.id }
     }
 
-    private fun authorizedParent(selected: Folder): Folder? {
+    private fun authorizedParent(selected: Folder, reader: SafReader): Folder? {
         val separator = selected.documentId.lastIndexOf('/').let { slash ->
             if (slash >= 0) slash else selected.documentId.indexOf(':') + 1
         }

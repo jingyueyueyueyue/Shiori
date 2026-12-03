@@ -137,7 +137,7 @@ final class GamePerformanceMonitor {
             socket.connect(new LocalSocketAddress(name,LocalSocketAddress.Namespace.ABSTRACT));
             socket.setSoTimeout(750);
             OutputStream output=socket.getOutputStream();
-            output.write("RENDER_STATS\n".getBytes(StandardCharsets.US_ASCII));output.flush();
+            output.write("RENDER_COUNTERS\n".getBytes(StandardCharsets.US_ASCII));output.flush();
             InputStream input=socket.getInputStream();
             ByteArrayOutputStream response=new ByteArrayOutputStream();
             byte[] buffer=new byte[4096];

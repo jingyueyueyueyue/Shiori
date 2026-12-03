@@ -60,6 +60,7 @@ final class GameSettingsOverlay {
         layer.addView(ball,new FrameLayout.LayoutParams(size,size));
         activity.addContentView(layer,new ViewGroup.LayoutParams(-1,-1));
         layer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(r-l==or-ol&&b-t==ob-ot)return;
             if(!dragging)snap(false);fitTouchPanel();
         });
         ball.setOnClickListener(v->show());
