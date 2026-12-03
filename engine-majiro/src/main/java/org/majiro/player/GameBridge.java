@@ -1585,9 +1585,11 @@ public final class GameBridge {
         return current;
     }
 
+    public static int[] pspDisplaySnapshot(){return PspDisplayClock.snapshot();}
     public static void requestPspFrameRate(boolean enabled) { PspFrameRate.request(enabled); }
     public static synchronized void pause() {
         PspFrameRate.foreground(false);
+        PspDisplayClock.active(false);
         MovieTextures.pause();
         modalDialogs.foreground(false); hideDialog();
         if (audioLifecycle.isBackground()) return;
@@ -1600,6 +1602,7 @@ public final class GameBridge {
     }
     public static synchronized void resume() {
         PspFrameRate.foreground(true);
+        PspDisplayClock.active(true);
         MovieTextures.resume();
         modalDialogs.foreground(true); scheduleDialog();
         if (!audioLifecycle.isBackground()) return;
@@ -1611,6 +1614,7 @@ public final class GameBridge {
     }
     public static synchronized void close() {
         PspFrameRate.close();
+        PspDisplayClock.active(false);
         GameWindowCommands.reset();
         if(clipboard!=null&&clipboardListener!=null)clipboard.removePrimaryClipChangedListener(clipboardListener);
         clipboardListener=null;

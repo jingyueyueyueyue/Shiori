@@ -3,7 +3,7 @@
 local M={hashes={gate=582077790}}
 function M.install(define,state,options)
   local media=state.media
-  local channels={'voice'}
+  local channels={'voice','sound','sound2'}
   local gates={}
   media.psp_audio_gates=gates
   local now=options.wall_now or options.now
@@ -15,7 +15,7 @@ function M.install(define,state,options)
     if gates[spec.id]==1 then spec.paused_at=now()end
   end
   define(M.hashes.gate,function(vm,args)
-    assert(#args==2 and type(args[1])=='number'and args[1]%1==0 and args[1]==0
+    assert(#args==2 and type(args[1])=='number'and args[1]%1==0 and args[1]>=0 and args[1]<=2
       and(args[2]==0 or args[2]==1),'PSP audio gate signature')
     local channel,gate=channels[args[1]+1],args[2]
     local spec=media.channels[channel]

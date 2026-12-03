@@ -9,9 +9,23 @@
 
 [下载测试安装包（Releases）](https://github.com/jingyueyueyueyue/Shiori/releases)
 
-> 当前发布的 `v1.5.2` 为 Debug 签名的 `arm64-v8a` 测试版本，仅供体验与测试。
+> 本地构建的 `v1.5.2` 为 Debug 签名的 `arm64-v8a` 测试版本，仅供体验与测试。
 
-2026-12-03 本地统一构建已同步最新 CS2 原生库及匹配的 HostWire 宿主，并合入 Majiro 背景/读档转场准备阶段提前上屏修复。根工作区 `scripts/build/build_shiori_performance.py --reuse-native --sync-cs2` 负责统一打包；校验 Majiro 运行时和全部 CS2/media 库的包内字节，检查桥接协议配套源码。`engine-cs2/src/main/cpp/` 保存预编译 CS2 库对应的桥接源码、ABI 头与 schema。
+## 双引擎打包
+
+在外层工作区 `D:\MajiroWorkspace` 运行统一入口。常规构建重编 Majiro 原生库，并使用 `reports/shiori_cs2_sync.json` 记录的 CS2 构建。已构建的 Majiro 库及输入仍匹配构建收据时，可以用 `--reuse-native` 跳过重编。
+
+```powershell
+python -B -X utf8 scripts/build/build_shiori_performance.py
+```
+
+更新 CS2 时，同时提供用于该次构建的源码和已验证的 Android APK。`--sync-cs2` 可以从现有收据重新同步。
+
+```powershell
+python -B -X utf8 scripts/build/build_shiori_performance.py --reuse-native --cs2-source '<CS2 源码目录>' --cs2-apk '<CS2 构建 APK>'
+```
+
+构建前同步 Majiro Android Lua 和 Java 宿主支持，校验 CS2 的库清单、桥接源码、HostWire 和 JNI 接口。构建后核对包内的 Majiro Lua、原生库、CS2 库及第三方许可证并验证签名。通过校验后在 `output/shiori/` 生成 `Shiori-<版本>-verified-debug.apk`，报告写入 `reports/shiori_performance_build.json`。设备复测用游戏库正常启动两套引擎，覆盖 Majiro 的 PSP 影片入口和 CS2 的标题及剧情。
 
 ## 为什么选择 Shiori？
 

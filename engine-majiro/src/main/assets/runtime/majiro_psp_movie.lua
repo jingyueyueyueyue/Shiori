@@ -1,7 +1,7 @@
 -- Explicit PSP target-host extension. These numeric hashes are not stock
 -- Majiro syscalls. All completion/frame evidence comes from options.psp_movie.
 local M={}
-M.hashes={generation=2503790053,receipt=3996881080,
+M.hashes={generation=2503790053,receipt=3996881080,stop=4257726,
   acquire=2095785211,frame=3147473438,release=602220000,forget=2828391421}
 function M.install(define,state,options)
   local leases={}
@@ -34,6 +34,12 @@ function M.install(define,state,options)
       if not integer(value)or(n>=2 and n<=6 and value>1)then vm:fail('invalid movie receipt evidence')end
     end
     return fields[args[2]+1]
+  end)
+  define(M.hashes.stop,function(vm,args)
+    assert(#args==1 and integer(args[1],1),'PSP movie stop signature')
+    if host(vm,'request_stop',args[1])~=0 then vm:fail('PSP movie stop rejected')end
+    -- Accepted request is not release/EOF. Poll the same generation receipt.
+    return 0
   end)
   define(M.hashes.acquire,function(vm,args)
     assert(#args==2 and integer(args[1],1)and integer(args[2]),'PSP movie acquire signature')
