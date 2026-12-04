@@ -26,6 +26,7 @@ final class GameSettingsOverlay {
     private final FrameLayout layer;
     private final TextView ball;
     private final SharedPreferences preferences;
+    private final boolean narcissuPspShortcuts;
     private final int size;
     private boolean right=true,dragging,closed;
     private float downX,downY,startX,startY,fraction=.35f;
@@ -46,6 +47,7 @@ final class GameSettingsOverlay {
 
     GameSettingsOverlay(GameActivity activity){
         this.activity=activity;
+        narcissuPspShortcuts=GameBridge.supportsNarcissuPspShortcuts();
         preferences=activity.getSharedPreferences("game-overlay",0);
         right=preferences.getBoolean("right",true);fraction=preferences.getFloat("position",.35f);
         size=Ui.dp(activity,44);
@@ -243,7 +245,7 @@ final class GameSettingsOverlay {
             .setPositiveButton("返回游戏库",(d,w)->activity.requestExit()).show();
         if(drawer!=null){status.removeCallbacks(update);update.run();}
     }
-    private void show(){
+    void show(){
         if(closed||drawer!=null||activity.isFinishing())return;
         activity.releaseGameKeys();
         Ui.Colors colors=Ui.colors(activity);
@@ -255,6 +257,10 @@ final class GameSettingsOverlay {
         TextView title=Ui.text(activity,"游戏设置",23,colors.ink,true);Ui.heading(title);panel.addView(title);
         status=Ui.text(activity,"",14,colors.muted,false);
         status.setPadding(0,Ui.dp(activity,12),0,Ui.dp(activity,8));panel.addView(status);
+        if(narcissuPspShortcuts){
+            row(panel,"快进",()->{dismiss();GameBridge.requestPspSkip();});
+            row(panel,"查看对话历史",()->{dismiss();GameBridge.requestPspBacklog();});
+        }
         row(panel,touchKeysEnabled?"隐藏触屏按键":"显示触屏按键（方向／空格／Ctrl）",()->{
             dismiss();setTouchKeysVisible(!touchKeysEnabled);
         });
@@ -271,14 +277,19 @@ final class GameSettingsOverlay {
             try{TranslationSettings.save(activity,next,saved.url,saved.key,saved.model,saved.context);changed();}
             catch(Exception error){Toast.makeText(activity,"未能保存翻译设置",Toast.LENGTH_LONG).show();}
         });
-        row(panel,"游戏内保存",()->{dismiss();activity.openWindowMenu(3);});
-        row(panel,"游戏内读取",()->{dismiss();activity.openWindowMenu(1);});
-        row(panel,"游戏内设置",()->{dismiss();activity.openWindowMenu(99);});
-        row(panel,"返回上一层（右键）",()->{dismiss();activity.openOriginalMenu();});
+        if(!narcissuPspShortcuts){
+            row(panel,"游戏内保存",()->{dismiss();activity.openWindowMenu(3);});
+            row(panel,"游戏内读取",()->{dismiss();activity.openWindowMenu(1);});
+            row(panel,"游戏内设置",()->{dismiss();activity.openWindowMenu(99);});
+        }
+        row(panel,narcissuPspShortcuts?"返回／游戏菜单（右键）":"返回上一层（右键）",
+            ()->{dismiss();activity.openOriginalMenu();});
         row(panel,"发送 Esc（部分游戏返回）",()->{dismiss();activity.sendGameKey(27);});
         row(panel,"确认当前选项（回车）",()->{dismiss();activity.sendGameKey(13);});
-        row(panel,"查看对话历史（PageUp）",()->{dismiss();activity.sendGameKey(33);});
-        row(panel,"历史向后翻页（PageDown）",()->{dismiss();activity.sendGameKey(34);});
+        if(!narcissuPspShortcuts){
+            row(panel,"查看对话历史（PageUp）",()->{dismiss();activity.sendGameKey(33);});
+            row(panel,"历史向后翻页（PageDown）",()->{dismiss();activity.sendGameKey(34);});
+        }
         row(panel,"返回游戏",this::dismiss);
         row(panel,"退出到游戏库",()->{dismiss();activity.requestExit();});
         drawer.setContentView(scroll);

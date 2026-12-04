@@ -2,8 +2,12 @@
 .kotlin/
 build/
 */build/
+!/scripts/build/
+!/scripts/build/**
 local.properties
 .idea/
 *.iml
+/output/
+/archive/
 .cxx/
 .externalNativeBuild/

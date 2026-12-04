@@ -9,7 +9,30 @@
 
 [下载测试安装包（Releases）](https://github.com/jingyueyueyueyue/Shiori/releases)
 
-> 本地构建的 `v1.5.2` 为 Debug 签名的 `arm64-v8a` 测试版本，仅供体验与测试。
+> 本地构建的 `v1.5.3` 为沿用现有签名的 `arm64-v8a` 测试版本。
+
+## 目录说明
+
+- `launcher/`：Shiori 双引擎游戏库应用。
+- `engine-majiro/`、`engine-cs2/`、`engine-performance/`：两个引擎及共用性能监控。
+- `narcissu/`：《水仙 如果还有明天》独立应用入口与 PSP 原版图标。只依赖 Majiro，安装后直接进入游戏；首次启动自动准备应用私有资源。
+- `scripts/build/build_narcissu.py`：校验正式精简游戏包、暂存生成资源、构建并逐成员核验直装 APK。游戏资源不进入 Git。
+- `scripts/analysis/verify_narcissu_android.py`：指定已安装 APK 和设备，核对实际安装字节、直接游戏入口、首次准备的全部资源哈希以及再次启动时的资源复用。
+- `output/`：本地安装包与校验值；`archive/`：按日期保存构建日志、签名与验证回执。两者不提交源码仓库。
+
+## 水仙直装版
+
+应用名为 **水仙 如果还有明天**，包名为 `io.jingyue.narcissu.psp`，与 `io.jingyue.shiori` 独立安装。桌面入口直接启动原版游戏标题，不显示游戏库、扫描或目录选择。首启逐文件校验并准备内置资源，后续启动直接复用；游戏数据与存档分开保存，资源更新保持固定路径。独立应用不会自动读取另一个应用的私有存档。
+
+在最新 Majiro 原生库和 Lua 已同步到 `engine-majiro/` 后，从本仓库运行：
+
+```powershell
+python -B -X utf8 scripts/build/build_narcissu.py --game <verified-compact-game-directory>
+```
+
+输入目录必须带有 `native2x_original_cri_audio` 正式清单；全部资源在打包前后和 APK 内再次核对 SHA-256。默认输出 `output/narcissu/水仙 如果还有明天.apk`。首次准备保留 APK 内资源及私有副本，需要约 3.6 GB 安装空间，建议安装前预留至少 6 GB。Android 8.0 及以上、ARM64。
+
+图标来自 PSP `ULJM05674` 的 `ICON0.PNG`，保留原图比例；原图与 Android 方形图标的哈希记录在 `narcissu/icon-provenance.json`。
 
 ## 双引擎打包
 

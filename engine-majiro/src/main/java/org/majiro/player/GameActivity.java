@@ -9,6 +9,7 @@ import android.app.AlertDialog;
 import android.hardware.input.InputManager;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import org.libsdl.app.SDLActivity;
 import android.view.WindowManager;
 import java.util.HashMap;
@@ -46,6 +47,21 @@ public final class GameActivity extends SDLActivity {
         }
     }
     @Override public void onBackPressed(){requestGameBack();}
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
+        if(settingsOverlay!=null&&event.isFromSource(InputDevice.SOURCE_MOUSE)
+                &&event.getActionButton()==MotionEvent.BUTTON_SECONDARY){
+            if(event.getActionMasked()==MotionEvent.ACTION_BUTTON_PRESS)settingsOverlay.show();
+            if(event.getActionMasked()==MotionEvent.ACTION_BUTTON_PRESS
+                    ||event.getActionMasked()==MotionEvent.ACTION_BUTTON_RELEASE)return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
+    }
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
+        if(settingsOverlay!=null&&event.isFromSource(InputDevice.SOURCE_MOUSE)
+                &&(event.getButtonState()&MotionEvent.BUTTON_SECONDARY)!=0
+                &&(event.getButtonState()&MotionEvent.BUTTON_PRIMARY)==0)return true;
+        return super.dispatchTouchEvent(event);
+    }
     @Override public boolean dispatchKeyEvent(KeyEvent event){
         if(event.getKeyCode()==KeyEvent.KEYCODE_BACK){
             if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())requestGameBack();
@@ -145,7 +161,7 @@ public final class GameActivity extends SDLActivity {
         releaseGameKeys();
         exitDialog=new AlertDialog.Builder(this)
             .setTitle("是否退出当前游戏？")
-            .setMessage("退出后返回游戏库。")
+            .setMessage(getIntent().getBooleanExtra("standalone_game",false)?"退出后返回桌面。":"退出后返回游戏库。")
             .setNegativeButton("取消",(dialog,which)->{})
             .setPositiveButton("退出",(dialog,which)->{
                 exitRequested=true;

@@ -247,6 +247,16 @@ public final class GameBridge {
     }
     public static String translationMode(){return launchTextMode!=null?launchTextMode:TranslationSettings.load(context).mode;}
     public static void requestOriginalMenu(){gameButtons.getAndUpdate(value->value|2);}
+    static boolean supportsNarcissuPspShortcuts(){
+        try{
+            byte[] descriptor=readFile("majiro-game.json");
+            if(descriptor==null)return false;
+            String id=new org.json.JSONObject(new String(descriptor,StandardCharsets.UTF_8)).optString("id");
+            return id.equals("Narcissu_PSP_ULJM05674_2x");
+        }catch(Exception ignored){return false;}
+    }
+    static void requestPspSkip(){gameButtons.getAndUpdate(value->value|(1<<8));}
+    static void requestPspBacklog(){gameButtons.getAndUpdate(value->value|(1<<9));}
     public static int consumeGameButtons(){return gameButtons.getAndSet(0);}
     public static void requestGameKey(int key){GameTouchKeys.request(key);}
     public static int consumeGameKeys(){return GameTouchKeys.consume();}
@@ -364,13 +374,20 @@ public final class GameBridge {
 
     private static Uri resolve(String path) throws Exception {
         if (fileMode) {
-            File current = new File(fileRoot, path.replace('\\', '/')).getCanonicalFile();
+            File current = fileRoot;
             String root = fileRoot.getCanonicalPath();
-            if (!current.getPath().equals(root) &&
-                    !current.getPath().startsWith(root + File.separator)) {
-                throw new SecurityException("parent file path");
+            // Majiro resource names are case-insensitive. App-private ext4
+            // storage must use the same name lookup as SAF game folders.
+            for (String component : path.replace('\\', '/').split("/")) {
+                if (component.length() == 0 || component.equals(".")) continue;
+                if (component.equals("..")) throw new SecurityException("parent file path");
+                String found = children(current.getAbsolutePath()).get(key(component));
+                if (found == null) return null;
+                current = new File(found).getCanonicalFile();
+                if (!current.getPath().startsWith(root + File.separator))
+                    throw new SecurityException("parent file path");
             }
-            return current.exists() ? Uri.fromFile(current) : null;
+            return Uri.fromFile(current);
         }
         String current = rootId;
         for (String component : path.replace('\\', '/').split("/")) {
@@ -1374,10 +1391,44 @@ public final class GameBridge {
     }
     private static final HashMap<String,String> audioSourcePaths=new HashMap<String,String>();
     private static final HashMap<String,java.util.Set<String>> audioCachePins=new HashMap<>();
+    private static final HashMap<String,String> reusableSystemSounds = new HashMap<>();
+    private static final HashMap<String,CompletedSystemSound> completedSystemSounds = new HashMap<>();
+
+    private static final class CompletedSystemSound {
+        final String file;
+        final MediaPlayer player;
+
+        CompletedSystemSound(String file, MediaPlayer player) {
+            this.file = file;
+            this.player = player;
+        }
+    }
+
     private static java.util.Set<String> pinnedAudioFiles() {
         java.util.Set<String> result=new java.util.HashSet<>();
         for(java.util.Set<String> paths:audioCachePins.values())result.addAll(paths);
+        for (CompletedSystemSound sound : completedSystemSounds.values()) result.add(sound.file);
         return result;
+    }
+
+    private static boolean retireAudio(String id, MediaPlayer player) {
+        String reusableFile = reusableSystemSounds.remove(id);
+        if (player == null) return false;
+        audioLifecycle.removed(player);
+        players.remove(id);
+        if (reusableFile != null && Boolean.TRUE.equals(audioCompletion.get(id))) {
+            CompletedSystemSound previous = completedSystemSounds.put(id, new CompletedSystemSound(reusableFile, player));
+            if (previous != null) PspOriginalAudio.release(previous.player);
+            return true;
+        }
+        PspOriginalAudio.release(player);
+        return false;
+    }
+
+    private static boolean reusableSystemSound(String id, String file, String loopFile,
+                                               boolean loop, int offset, boolean initiallyPaused) {
+        return (id.equals("sound_ch_0") || id.equals("sound_ch_1") || id.equals("sound_ch_2"))
+            && file.endsWith(".wav") && loopFile.isEmpty() && !loop && offset == 0 && !initiallyPaused;
     }
 
     private static synchronized void closeVideo() {
@@ -1406,33 +1457,39 @@ public final class GameBridge {
         if (action.equals("resume")) return audioLifecycle.resume(id);
         if (action.equals("stop")) {
             audioFades.remove(id);
-            if (player != null) { audioLifecycle.removed(player); players.remove(id); PspOriginalAudio.release(player); }
+            boolean retained = retireAudio(id, player);
             MediaPlayer next = nextPlayers.remove(id);
             if (next != null) PspOriginalAudio.release(next);
             audioSourcePaths.remove(id);audioCachePins.remove(id);levels.remove(id);
-            PspOriginalAudio.trim(context.getCacheDir(),pinnedAudioFiles());
+            if (!retained) PspOriginalAudio.trim(context.getCacheDir(),pinnedAudioFiles());
             return true;
         }
         if (action.equals("play")) {
             audioFades.remove(id);
+            retireAudio(id, player);
             audioCompletion.put(id,false);
             audioSourcePaths.remove(id);
-            if (player != null) { audioLifecycle.removed(player); players.remove(id); PspOriginalAudio.release(player); }
             MediaPlayer previousNext = nextPlayers.remove(id);
             if (previousNext != null) PspOriginalAudio.release(previousNext);
             audioCachePins.remove(id);
             java.util.Set<String> pins=new java.util.HashSet<>();
             pins.add(file);if(!loopFile.isEmpty())pins.add(loopFile);
-            java.util.Set<String> protectedFiles=pinnedAudioFiles();protectedFiles.addAll(pins);
             audioCachePins.put(id,pins);audioSourcePaths.put(id,file);
-            PspOriginalAudio.trim(context.getCacheDir(),pinnedAudioFiles());
-            player = new MediaPlayer();
+            boolean reusable = reusableSystemSound(id, file, loopFile, loop, offset, initiallyPaused);
+            CompletedSystemSound completed = completedSystemSounds.remove(id);
+            boolean reuse = completed != null && reusable && completed.file.equals(file) && !audioLifecycle.isBackground();
+            if (completed != null && !reuse) PspOriginalAudio.release(completed.player);
+            if (!reuse) PspOriginalAudio.trim(context.getCacheDir(),pinnedAudioFiles());
+            player = reuse ? completed.player : new MediaPlayer();
             final MediaPlayer created=player;
             MediaPlayer preparedNext=null;
             try {
             observeAudio(id, player);
-            PspOriginalAudio.setDataSource(player,file); player.setLooping(loop && loopFile.length() == 0);
-            player.prepare();
+            if (!reuse) {
+                PspOriginalAudio.setDataSource(player,file);
+                player.setLooping(loop && loopFile.length() == 0);
+                player.prepare();
+            }
             players.put(id, player);
             final MediaPlayer owner = player;
             final String channel = id, second = loopFile;
@@ -1471,7 +1528,9 @@ public final class GameBridge {
                 });
                 player.seekTo(offset);
             } else if (initiallyPaused) audioLifecycle.createdPaused(id);
+            // MediaPlayer.start() restarts a naturally completed player at the beginning.
             else { player.start(); audioLifecycle.started(id); }
+            if (reusable) reusableSystemSounds.put(id, file);
             return true;
             }catch(Exception failure){
                 if(players.get(id)==created)players.remove(id);
@@ -1563,6 +1622,11 @@ public final class GameBridge {
                 synchronized (GameBridge.class) {
                     if (players.get(channel) == owner || nextPlayers.get(channel) == owner)
                         setMediaError("audio decoding failed on " + channel + ": " + what + "/" + extra);
+                    CompletedSystemSound completed = completedSystemSounds.get(channel);
+                    if (completed != null && completed.player == owner) {
+                        completedSystemSounds.remove(channel);
+                        PspOriginalAudio.release(owner);
+                    }
                 }
                 return true;
             }
@@ -1621,6 +1685,8 @@ public final class GameBridge {
         modalDialogs.close(); hideDialog();
         for (MediaPlayer player : players.values()) PspOriginalAudio.release(player);
         for (MediaPlayer player : nextPlayers.values()) PspOriginalAudio.release(player);
+        for (CompletedSystemSound sound : completedSystemSounds.values()) PspOriginalAudio.release(sound.player);
+        completedSystemSounds.clear(); reusableSystemSounds.clear();
         nextPlayers.clear(); levels.clear();audioFades.clear();
         players.clear(); mediaFiles.clear();audioCompletion.clear();audioSourcePaths.clear();audioCachePins.clear();
         audioLifecycle.reset();
