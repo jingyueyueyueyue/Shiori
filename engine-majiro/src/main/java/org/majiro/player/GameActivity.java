@@ -193,6 +193,7 @@ public final class GameActivity extends SDLActivity {
         return new String[] {"SDL3", "majiro_game"};
     }
     @Override protected String[] getArguments() {
+        if(getIntent().getBooleanExtra("bundled_assets",false))return new String[]{"asset:///game",""};
         String path=getIntent().getStringExtra("game_path");
         if(path!=null&&!path.isEmpty())return new String[] {path,""};
         String uri=getIntent().getStringExtra("game_tree"),root=getIntent().getStringExtra("game_root");
@@ -204,7 +205,9 @@ public final class GameActivity extends SDLActivity {
             DiagnosticLog.initialize(this);
             DiagnosticLog.write("game","launch "+getIntent().getStringExtra("game_title"));
             String path=getIntent().getStringExtra("game_path");
-            if(path!=null&&!path.isEmpty()) {
+            if(getIntent().getBooleanExtra("bundled_assets",false)) {
+                GameBridge.open(this,"asset:///game",null);
+            } else if(path!=null&&!path.isEmpty()) {
                 GameBridge.open(this, "file://" + path, null);
             } else {
                 GameBridge.open(this,getIntent().getStringExtra("game_tree"),getIntent().getStringExtra("game_root"));

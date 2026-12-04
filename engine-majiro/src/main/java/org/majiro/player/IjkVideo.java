@@ -17,7 +17,17 @@ public final class IjkVideo {
     private static final class Source implements IMediaDataSource {
         private ParcelFileDescriptor descriptor;
         private final long size;
+        private final long baseOffset;
         Source(Context context, Uri uri) throws Exception {
+            if("asset".equals(uri.getScheme())){
+                try(android.content.res.AssetFileDescriptor asset=context.getAssets().openFd(uri.getPath().substring(1))){
+                    descriptor=ParcelFileDescriptor.dup(asset.getFileDescriptor());
+                    size=asset.getLength();
+                    baseOffset=asset.getStartOffset();
+                }
+                return;
+            }
+            baseOffset=0;
             descriptor = context.getContentResolver().openFileDescriptor(uri, "r");
             if (descriptor == null) throw new IOException("movie descriptor unavailable");
             try{
@@ -36,7 +46,7 @@ public final class IjkVideo {
             if (position >= size) return -1;
             try {
                 return Os.pread(descriptor.getFileDescriptor(), buffer, offset,
-                    (int)Math.min(count, size - position), position);
+                    (int)Math.min(count, size - position), baseOffset + position);
             } catch (ErrnoException error) { throw new IOException("movie random read failed", error); }
         }
         @Override public long getSize() { return size; }

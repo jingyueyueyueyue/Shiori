@@ -1,4 +1,4 @@
-"""Verify installed standalone APK, direct game entry and warm-start resource reuse."""
+"""Verify direct game entry and that both launches read one APK resource copy."""
 from __future__ import annotations
 import argparse
 from datetime import datetime
@@ -72,16 +72,36 @@ def main():
             if PACKAGE + "/org.majiro.player.GameActivity" not in foreground:
                 raise ValueError("GameActivity is not the active direct game entry")
             (evidence / (label + ".png")).write_bytes(adb("exec-out", "screencap", "-p"))
-            report[label] = {"seconds_to_render": round(time.monotonic() - began, 3), "status": status, "render": render}
+            resources = adb("shell", "run-as", PACKAGE, "find", "files", "-type", "f").decode().splitlines()
+            if any(path.startswith("files/bundled/") or path.endswith((".arc", ".mp4")) for path in resources):
+                raise ValueError("A second game resource copy was extracted")
+            usage = adb("shell", "run-as", PACKAGE, "du", "-sk", "files", "cache").decode()
+            private_bytes = sum(int(line.split()[0]) * 1024 for line in usage.splitlines())
+            if private_bytes > 256 * 1024 * 1024:
+                raise ValueError("Unexpected private storage size: " + str(private_bytes))
+            pid = adb("shell", "pidof", PACKAGE + ":game").decode().strip()
+            descriptors = adb("shell", "run-as", PACKAGE, "ls", "-l", "/proc/" + pid + "/fd").decode()
+            (evidence / (label + "-fd.txt")).write_text(descriptors, encoding="utf8")
+            if descriptors.count(installed) < 3:
+                raise ValueError("Game archives are not held directly in the installed APK")
+            report[label] = {"seconds_to_render": round(time.monotonic() - began, 3), "status": status,
+                             "render": render, "private_bytes": private_bytes,
+                             "apk_descriptors": descriptors.count(installed)}
             if label == "first":
-                for row in manifest["files"]:
-                    actual = adb("shell", "run-as", PACKAGE, "sha256sum", "files/bundled/narcissu/" + row["path"]).decode().split()[0]
-                    if actual != row["sha256"]: raise ValueError("Extracted game member differs: " + row["path"])
-                before = adb("shell", "run-as", PACKAGE, "stat", "-c", "%Y", "files/bundled/narcissu/.ready").decode().strip()
-            else:
-                after = adb("shell", "run-as", PACKAGE, "stat", "-c", "%Y", "files/bundled/narcissu/.ready").decode().strip()
-                if before != after: raise ValueError("Warm launch unnecessarily replaced game resources")
-        report.update(status="passed", game_files_hash_verified=len(manifest["files"]), warm_start_reuses_resources=True)
+                save_identity = status["save_identity"]
+            elif status["save_identity"] != save_identity:
+                raise ValueError("Save identity changed between launches")
+        # A second desktop launch must return to the existing SDL activity.
+        adb("shell", "input", "keyevent", "3")
+        adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.NarcissuActivity")
+        resumed = debug(port, "STATUS")
+        if resumed.get("status") != "running" or resumed.get("submitted_frames", 0) < status.get("submitted_frames", 0):
+            raise ValueError("Repeated desktop launch restarted the game")
+        if adb("shell", "pidof", PACKAGE + ":game").decode().strip() != pid:
+            raise ValueError("Repeated desktop launch replaced the game process")
+        report.update(status="passed", game_files_in_apk=len(manifest["files"]),
+                      resources_extracted=False, warm_start_reuses_resources=True,
+                      repeated_desktop_launch_reuses_game=True)
     finally:
         (evidence / "report.json").write_text(json.dumps(report, ensure_ascii=True, indent=2) + "\n", encoding="utf8")
         (evidence / "logcat.txt").write_bytes(adb("logcat", "-d", "-s", "MajiroPlayer:*", "Narcissu:*", "AndroidRuntime:*"))

@@ -1,7 +1,7 @@
 """Build and verify the single-game Narcissu APK from a hash-pinned game package.
 
 Game payloads stay in generated assets and output/, outside version control.
-The APK starts NarcissuActivity, which prepares private assets and opens the game.
+The APK starts NarcissuActivity and reads its game assets in place.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pathlib import Path
 import shutil
 import subprocess
 from zoneinfo import ZoneInfo
-from zipfile import ZipFile
+from zipfile import ZipFile, ZIP_STORED
 
 ROOT = Path(__file__).resolve().parents[2]
 APP_NAME = "\u6c34\u4ed9 \u5982\u679c\u8fd8\u6709\u660e\u5929"
@@ -33,6 +33,7 @@ def run(command, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game", type=Path, required=True)
+    parser.add_argument("--overlay", type=Path, help="verified incremental game package manifest and replacements")
     parser.add_argument("--sdk", type=Path, default=Path("D:/AndroidSDK-recovered"))
     parser.add_argument("--java", type=Path, default=Path("C:/Program Files/Eclipse Adoptium/jdk-17.0.18.8-hotspot"))
     parser.add_argument("--output", type=Path, default=ROOT / "output/narcissu" / (APP_NAME + ".apk"))
@@ -41,7 +42,8 @@ def main():
     evidence = ROOT / "archive" / stamp.strftime("%Y-%m/%Y%m%d_%H%M%S_narcissu_build")
     evidence.mkdir(parents=True)
     game = args.game.resolve()
-    source_manifest = game / "package-manifest.json"
+    overlay = args.overlay.resolve() if args.overlay else None
+    source_manifest = (overlay or game) / "package-manifest.json"
     manifest_raw = source_manifest.read_bytes()
     source = json.loads(manifest_raw)
     if source.get("game_id") != "Narcissu_PSP_ULJM05674_2x" or source.get("variant") != "native2x_original_cri_audio":
@@ -52,8 +54,9 @@ def main():
     expected_names = {"game-manifest.json"}
     for row in source["files"]:
         relative = Path(row["path"])
-        path = (game / relative).resolve()
-        if relative.is_absolute() or not path.is_relative_to(game) or not path.is_file():
+        selected = overlay if overlay and (overlay / relative).is_file() else game
+        path = (selected / relative).resolve()
+        if relative.is_absolute() or not path.is_relative_to(selected) or not path.is_file():
             raise ValueError("Invalid game member: " + str(relative))
         if path.stat().st_size != row["bytes"] or sha(path) != row["sha256"]:
             raise ValueError("Game member differs from manifest: " + str(path))
@@ -102,6 +105,8 @@ def main():
         if packed_game != {"assets/game/" + row["path"] for row in rows}:
             raise ValueError("Packaged game inventory differs")
         for row in rows:
+            if Path(row["path"]).suffix.lower() in (".arc", ".mp4") and archive.getinfo("assets/game/" + row["path"]).compress_type != ZIP_STORED:
+                raise ValueError("Game archive or movie must be directly seekable: " + row["path"])
             with archive.open("assets/game/" + row["path"]) as member:
                 if hashlib.file_digest(member, "sha256").hexdigest() != row["sha256"]:
                     raise ValueError("Packaged game member differs: " + row["path"])
@@ -112,7 +117,8 @@ def main():
                 raise ValueError("Packaged runtime asset differs: " + str(path))
         if "lib/arm64-v8a/libmajiro_game.so" not in names or "lib/arm64-v8a/libpsp_original_audio.so" not in names:
             raise ValueError("Standalone APK lacks the game or original-audio decoder")
-    if manifest_raw != source_manifest.read_bytes() or any(sha(game / row["path"]) != row["sha256"] for row in rows):
+    if manifest_raw != source_manifest.read_bytes() or any(
+        sha((overlay if overlay and (overlay / row["path"]).is_file() else game) / row["path"]) != row["sha256"] for row in rows):
         raise ValueError("Game sources changed during APK construction")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(apk, args.output)

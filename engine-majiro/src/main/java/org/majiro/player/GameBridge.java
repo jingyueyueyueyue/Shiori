@@ -46,6 +46,7 @@ public final class GameBridge {
     private static Context context;
     private static Uri tree;
     private static boolean fileMode;
+    private static boolean assetMode;
     private static File fileRoot;
     private static String rootId;
     private static String sourceIdentity;
@@ -114,7 +115,13 @@ public final class GameBridge {
         configureGlyphCache();
         tree = Uri.parse(uri);
         fileMode="file".equals(tree.getScheme());
-        if(fileMode) {
+        assetMode="asset".equals(tree.getScheme());
+        if(assetMode) {
+            if(!"/game".equals(tree.getPath()) || !activity.getIntent().getBooleanExtra("standalone_game",false))
+                throw new SecurityException("invalid bundled game root");
+            fileRoot=null;
+            rootId="game";
+        } else if(fileMode) {
             fileRoot=new File(tree.getPath()).getCanonicalFile();
             if(!fileRoot.isDirectory()||!fileRoot.canRead())
                 throw new SecurityException("game folder is not readable");
@@ -178,15 +185,18 @@ public final class GameBridge {
         clipboard.addPrimaryClipChangedListener(clipboardListener);
         modalDialogs.reset();
         // Re-adding the same game through another parent grant keeps its saves.
-        String stable=(fileMode?fileRoot.getAbsolutePath():tree.getAuthority())+"\n"+rootId;
+        // Keep saves from the first standalone build while reading assets in place.
+        String oldBundledRoot=new File(context.getFilesDir(),"bundled/narcissu").getAbsolutePath();
+        String stable=assetMode?oldBundledRoot+"\n"+oldBundledRoot:
+            (fileMode?fileRoot.getAbsolutePath():tree.getAuthority())+"\n"+rootId;
         android.content.SharedPreferences locations=context.getSharedPreferences("game-save-roots",0);
         String stableKey=hex(MessageDigest.getInstance("SHA-256").digest(stable.getBytes(StandardCharsets.UTF_8))).substring(0,24);
         String identity=locations.getString(stableKey,null);
         sourceIdentity=locations.getString(stableKey+"-source",stable);
         if(identity==null) {
             ArrayList<String> candidates=new ArrayList<String>();
-            candidates.add(fileMode?tree.toString():(rootId.equals(DocumentsContract.getTreeDocumentId(tree))?uri:uri+"\n"+rootId));
-            if(!fileMode)for(android.content.UriPermission grant:context.getContentResolver().getPersistedUriPermissions()) {
+            candidates.add(assetMode?"file://"+oldBundledRoot:fileMode?tree.toString():(rootId.equals(DocumentsContract.getTreeDocumentId(tree))?uri:uri+"\n"+rootId));
+            if(!fileMode&&!assetMode)for(android.content.UriPermission grant:context.getContentResolver().getPersistedUriPermissions()) {
                 Uri previous=grant.getUri();
                 try {
                     if(tree.getAuthority().equals(previous.getAuthority())&&rootId.equals(DocumentsContract.getTreeDocumentId(previous)))
@@ -334,16 +344,21 @@ public final class GameBridge {
     }
 
     private static String documentId(Uri uri) {
+        if(assetMode)return uri.getPath().substring(1);
         return fileMode ? new File(uri.getPath()).getAbsolutePath() : DocumentsContract.getDocumentId(uri);
     }
 
     private static InputStream openInput(Uri uri) throws Exception {
+        if(assetMode)return context.getAssets().open(uri.getPath().substring(1));
         return fileMode
             ? new FileInputStream(new File(uri.getPath()))
             : context.getContentResolver().openInputStream(uri);
     }
 
     private static ParcelFileDescriptor openDescriptor(Uri uri) throws Exception {
+        if(assetMode)try(android.content.res.AssetFileDescriptor asset=context.getAssets().openFd(uri.getPath().substring(1))){
+            return ParcelFileDescriptor.dup(asset.getFileDescriptor());
+        }
         return fileMode
             ? ParcelFileDescriptor.open(new File(uri.getPath()), ParcelFileDescriptor.MODE_READ_ONLY)
             : context.getContentResolver().openFileDescriptor(uri, "r");
@@ -352,6 +367,13 @@ public final class GameBridge {
     private static HashMap<String, String> children(String id) throws Exception {
         if (directories.containsKey(id)) return directories.get(id);
         HashMap<String, String> values = new HashMap<String, String>();
+        if(assetMode){
+            String[] names=context.getAssets().list(id);
+            if(names==null)throw new IllegalStateException("cannot enumerate bundled game directory");
+            for(String name:names)values.put(key(name),id+"/"+name);
+            directories.put(id,values);
+            return values;
+        }
         if (fileMode) {
             File directory = new File(id).getCanonicalFile();
             if (!directory.isDirectory()) throw new IllegalStateException("cannot enumerate game directory");
@@ -396,7 +418,22 @@ public final class GameBridge {
             current = children(current).get(key(component));
             if (current == null) return null;
         }
-        return DocumentsContract.buildDocumentUriUsingTree(tree, current);
+        return assetMode?Uri.parse("asset:///"+current):DocumentsContract.buildDocumentUriUsingTree(tree, current);
+    }
+
+    private static long resourceLength(Uri uri,ParcelFileDescriptor descriptor) throws Exception {
+        if(assetMode)try(android.content.res.AssetFileDescriptor asset=context.getAssets().openFd(uri.getPath().substring(1))){
+            return asset.getLength();
+        }
+        long length=descriptor.getStatSize();
+        return length>=0?length:Os.lseek(descriptor.getFileDescriptor(),0,OsConstants.SEEK_END);
+    }
+
+    private static long resourceOffset(Uri uri) throws Exception {
+        if(!assetMode)return 0;
+        try(android.content.res.AssetFileDescriptor asset=context.getAssets().openFd(uri.getPath().substring(1))){
+            return asset.getStartOffset();
+        }
     }
 
     public static String[] archives() throws Exception {
@@ -438,9 +475,7 @@ public final class GameBridge {
             if(uri==null)throw new IllegalArgumentException("legacy archive missing: "+name);
             try(ParcelFileDescriptor fd=openDescriptor(uri)){
                 if(fd==null)throw new IllegalStateException("cannot inspect legacy archive");
-                long bytes=fd.getStatSize();
-                if(bytes<0)bytes=Os.lseek(fd.getFileDescriptor(),0,OsConstants.SEEK_END);
-                return bytes;
+                return resourceLength(uri,fd);
             }
         });
         java.util.LinkedHashMap<String,String> duplicates=ArchiveLayerPolicy.duplicates(base,localArchives,
@@ -450,8 +485,7 @@ public final class GameBridge {
                     if(uri==null)return -1;
                     try(ParcelFileDescriptor fd=openDescriptor(uri)){
                         if(fd==null)throw new IllegalStateException("cannot open archive");
-                        long length=fd.getStatSize();
-                        return length>=0?length:Os.lseek(fd.getFileDescriptor(),0,OsConstants.SEEK_END);
+                        return resourceLength(uri,fd);
                     }
                 }
                 @Override public InputStream open(String path) throws Exception {
@@ -471,12 +505,14 @@ public final class GameBridge {
             if (!name.endsWith(".arc") || name.equals("savedata.arc")) continue;
             Uri uri = resolve(name);
             if(uri==null)throw new IllegalArgumentException("declared patch archive missing: "+name);
-            ParcelFileDescriptor fd = openDescriptor(uri);
-            if (fd == null) throw new IllegalStateException("cannot open archive");
-            long length = fd.getStatSize();
-            if (length < 0) length = Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_END);
-            rows.add(name + "\t" + fd.detachFd() + "\t" + length+"\t"+
-                patch.archiveScope(name,"local".equals(translationMode())));
+            try(ParcelFileDescriptor fd = openDescriptor(uri)) {
+                if (fd == null) throw new IllegalStateException("cannot open archive");
+                long length = resourceLength(uri,fd);
+                long offset = resourceOffset(uri);
+                String scope = patch.archiveScope(name,"local".equals(translationMode()));
+                rows.add(name + "\t" + fd.detachFd() + "\t" + length+"\t"+scope+
+                    (assetMode?"\t"+offset:""));
+            }
         }
         return rows.toArray(new String[rows.size()]);
     }
@@ -496,9 +532,9 @@ public final class GameBridge {
         ParcelFileDescriptor fd=openDescriptor(uri);
         if(fd==null)throw new IllegalStateException("cannot open dynamic archive");
         try{
-            long length=fd.getStatSize();
-            if(length<0)length=Os.lseek(fd.getFileDescriptor(),0,OsConstants.SEEK_END);
-            return fd.detachFd()+"\t"+length;
+            long length=resourceLength(uri,fd);
+            long offset=resourceOffset(uri);
+            return fd.detachFd()+"\t"+length+(assetMode?"\t"+offset:"");
         }finally{fd.close();}
     }
     public static String[] resourceNames() throws Exception{
@@ -1692,6 +1728,7 @@ public final class GameBridge {
         audioLifecycle.reset();
         closeVideo();
         fileMode=false;
+        assetMode=false;
         fileRoot=null;
         tree=null;
         rootId=null;
