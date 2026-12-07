@@ -53,6 +53,7 @@ public final class GameBridge {
     private static String textIdentity;
     private static PatchManifest patchManifest;
     private static volatile String launchTextMode;
+    private static String lockedTextMode;
     private static volatile String launchFailure;
     private static final java.util.concurrent.atomic.AtomicInteger gameButtons=
         new java.util.concurrent.atomic.AtomicInteger();
@@ -155,6 +156,13 @@ public final class GameBridge {
             String requestedMode=activity.getIntent().getStringExtra("diagnostic_mode");
             if("original".equals(requestedMode)||"local".equals(requestedMode))launchTextMode=requestedMode;
         }
+        android.os.Bundle applicationMetadata=activity.getPackageManager().getApplicationInfo(
+            activity.getPackageName(),android.content.pm.PackageManager.GET_META_DATA).metaData;
+        lockedTextMode=applicationMetadata==null?null:applicationMetadata.getString("org.majiro.player.LOCKED_TEXT_MODE");
+        if(lockedTextMode!=null){
+            if(!TextMode.valid(lockedTextMode))throw new IllegalStateException("invalid fixed text mode");
+            launchTextMode=lockedTextMode;
+        }
         final String requestedTextMode=launchTextMode;
         if("auto".equals(launchTextMode)||"local".equals(launchTextMode)){
             PatchManifest candidate=patches();
@@ -167,6 +175,8 @@ public final class GameBridge {
             });
             if(!"local".equals(launchTextMode))patchManifest=null;
         }
+        if(lockedTextMode!=null&&!lockedTextMode.equals(launchTextMode))
+            throw new IllegalStateException("required bundled text resources are unavailable");
         setMediaError(null);
         movieState = 0;
         customTypeface = null;
@@ -186,7 +196,9 @@ public final class GameBridge {
         modalDialogs.reset();
         // Re-adding the same game through another parent grant keeps its saves.
         // Keep saves from the first standalone build while reading assets in place.
-        String oldBundledRoot=new File(context.getFilesDir(),"bundled/narcissu").getAbsolutePath();
+        String bundledId=applicationMetadata==null?"narcissu":applicationMetadata.getString("org.majiro.player.BUNDLED_GAME_ID","narcissu");
+        if(!bundledId.matches("[a-z0-9_-]{1,80}"))throw new IllegalStateException("invalid bundled game id");
+        String oldBundledRoot=new File(context.getFilesDir(),"bundled/"+bundledId).getAbsolutePath();
         String stable=assetMode?oldBundledRoot+"\n"+oldBundledRoot:
             (fileMode?fileRoot.getAbsolutePath():tree.getAuthority())+"\n"+rootId;
         android.content.SharedPreferences locations=context.getSharedPreferences("game-save-roots",0);
@@ -267,6 +279,8 @@ public final class GameBridge {
     }
     static void requestPspSkip(){gameButtons.getAndUpdate(value->value|(1<<8));}
     static void requestPspBacklog(){gameButtons.getAndUpdate(value->value|(1<<9));}
+    // Internal host request; native removes this bit before game input.
+    public static void requestPresentationRedraw(){gameButtons.getAndUpdate(value->value|(1<<10));}
     public static int consumeGameButtons(){return gameButtons.getAndSet(0);}
     public static void requestGameKey(int key){GameTouchKeys.request(key);}
     public static int consumeGameKeys(){return GameTouchKeys.consume();}
@@ -291,7 +305,9 @@ public final class GameBridge {
                     android.widget.Toast.LENGTH_SHORT).show();
         });
     }
+    public static boolean isTextModeLocked(){return lockedTextMode!=null;}
     public static boolean applyTextMode(String requested){
+        if(lockedTextMode!=null)return lockedTextMode.equals(requested);
         if(!TranslationModePolicy.canApply(translationMode(),requested))return false;
         launchTextMode=requested;
         TranslationService.call(context,"clear","");

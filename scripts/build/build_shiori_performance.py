@@ -1,0 +1,239 @@
+"""Build Shiori with synchronized Majiro/CS2 hosts and direct package-byte checks."""
+from __future__ import annotations
+import argparse
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from zoneinfo import ZoneInfo
+import zipfile
+from sync_cs2_shiori import (
+    ARM64, JAVA_ACTIVITY, KOTLIN_ACTIVITY, RECEIPT, apk_sha256,
+    host_files, host_source_hashes, payload_path, read_payload, pinned_payload,
+)
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def file_metadata(path):
+    status=Path(path).stat()
+    return {"size":status.st_size,"mtime_ns":status.st_mtime_ns}
+
+
+def same_bytes(left,right):
+    left,right=Path(left),Path(right)
+    if not right.is_file() or left.stat().st_size!=right.stat().st_size:return False
+    with left.open("rb") as first,right.open("rb") as second:
+        while True:
+            block=first.read(1024*1024)
+            if block!=second.read(1024*1024):return False
+            if not block:return True
+
+
+def source_snapshot(app):
+    return {path.relative_to(app).as_posix():file_metadata(path)
+            for module in ("launcher","engine-majiro","engine-cs2","engine-performance")
+            for path in (app/module/"src").rglob("*") if path.is_file()}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=ROOT / ".workbuddy/majiro-psp-platform")
+    parser.add_argument("--output", type=Path, help="override output/shiori/Shiori-<version>-verified-debug.apk")
+    parser.add_argument("--reuse-native", action="store_true", help="require matching path/size/mtime snapshots and library metadata; skip recompilation")
+    parser.add_argument("--sync-cs2", action="store_true", help="resync the CS2 APK and source pinned in the receipt")
+    parser.add_argument("--cs2-source", type=Path, help="CS2 source used to build the verified APK")
+    parser.add_argument("--cs2-apk", type=Path, help="matching verified CS2 APK")
+    args = parser.parse_args()
+    if (args.cs2_source is None) != (args.cs2_apk is None):
+        parser.error("--cs2-source and --cs2-apk must be supplied together")
+    source = args.source.resolve()
+    app = ROOT / "unified-launcher"
+    stamp = datetime.now(ZoneInfo("Asia/Shanghai"))
+    evidence = ROOT / "archive" / stamp.strftime("%Y-%m") / (stamp.strftime("%Y%m%d_%H%M%S_") + "shiori_performance")
+    evidence.mkdir(parents=True)
+    report = {"status": "running", "timestamp": stamp.isoformat(timespec="seconds"),
+              "source": str(source), "device_accessed": False,
+              "gradle_build_cache": False, "gradle_configuration_cache": False, "kotlin_incremental": False,
+              "evidence": str(evidence), "synced": []}
+    def publish():
+        text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+        (evidence / "report.json").write_text(text, encoding="utf8")
+        (ROOT / "reports/shiori_performance_build.json").write_text(text, encoding="utf8")
+    try:
+        subprocess.run([sys.executable, '-B', '-X', 'utf8',
+                        str(app / 'scripts/analysis/test_cs2_sync.py')], check=True)
+        if args.sync_cs2 or args.cs2_source:
+            command = [sys.executable, "-B", "-X", "utf8", str(ROOT / "scripts/build/sync_cs2_shiori.py")]
+            if args.cs2_source:
+                command += ["--source", str(args.cs2_source.resolve()), "--apk", str(args.cs2_apk.resolve())]
+            with (evidence / "cs2_sync.log").open("wb") as stream:
+                subprocess.run(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        cs2_receipt = json.loads(RECEIPT.read_text(encoding="utf8"))
+        cs2_source = Path(cs2_receipt['source'])
+        cs2_apk = Path(cs2_receipt['native_apk'])
+        cs2_target = app / 'engine-cs2/src/main'
+        if not cs2_receipt.get('apk_sha256') or not cs2_receipt.get('host_source_hashes'):
+            raise RuntimeError('CS2 receipt predates input pinning; run --sync-cs2')
+        if cs2_receipt.get('payload_sha256') and cs2_receipt.get('integrated_host_sha256'):
+            cs2_payload = pinned_payload(cs2_receipt, cs2_target)
+        else:
+            if (cs2_receipt['apk_sha256'] != apk_sha256(cs2_apk) or
+                    cs2_receipt['host_source_hashes'] != host_source_hashes(cs2_source)):
+                raise RuntimeError('Pinned CS2 inputs changed; supply --cs2-source and --cs2-apk for the verified pair')
+            for name, expected in host_files(cs2_source, cs2_target).items():
+                path = cs2_target / name
+                actual = path.read_text(encoding="utf8").encode("utf8") if name in (JAVA_ACTIVITY, KOTLIN_ACTIVITY) else path.read_bytes()
+                if actual != expected:
+                    raise RuntimeError('CS2 host source differs from sync source; run --sync-cs2: ' + name)
+            cs2_payload = read_payload(cs2_apk)
+        cs2_libraries = {name for name in cs2_payload if name.startswith(ARM64)}
+        local_cs2_libraries = {ARM64 + path.name for path in (cs2_target / 'jniLibs/arm64-v8a').glob('*.so')}
+        if cs2_libraries != local_cs2_libraries:
+            raise RuntimeError('CS2 library set differs from pinned APK: ' + ', '.join(sorted(cs2_libraries ^ local_cs2_libraries)))
+        for name, expected in cs2_payload.items():
+            if (cs2_target / payload_path(name)).read_bytes() != expected:
+                raise RuntimeError('CS2 payload differs from pinned APK; run --sync-cs2: ' + name)
+        report['cs2_sync_receipt'] = cs2_receipt
+        sys.path.insert(0, str(source / "scripts/build"))
+        from build_android_game import native_inputs
+        if not args.reuse_native:
+            with (evidence / "native.log").open("wb") as stream:
+                subprocess.run([sys.executable, "-B", "-X", "utf8", "scripts/build/build_android_game.py"],
+                               cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        receipt = json.loads((source / "reports/android_game_build.json").read_text(encoding="utf8"))
+        library = Path(receipt["library"])
+        if (receipt.get("input_snapshot")!=native_inputs() or
+                receipt.get("library_metadata")!=file_metadata(library)):
+            raise RuntimeError("Native library inputs differ from its build receipt")
+        pairs = [(library, app / "engine-majiro/src/main/jniLibs/arm64-v8a/libmajiro_game.so")]
+        desktop_runtime = {"majiro_engine_identity.lua", "player_native_library.lua"}
+        runtime_sources = sorted(path for path in (source / "player/runtime").glob("*.lua")
+                                 if path.name not in desktop_runtime)
+        if not {"player_boot.lua", "majiro_psp_display.lua"}.issubset(path.name for path in runtime_sources):
+            raise RuntimeError("Majiro Android runtime sources are incomplete")
+        pairs += [(path,app/"engine-majiro/src/main/assets/runtime"/path.name) for path in runtime_sources]
+        pairs += [(source / "player/android/src/org/majiro/player" / name,
+                   app / "engine-majiro/src/main/java/org/majiro/player" / name)
+                  for name in ("RenderMemoryPolicy.java", "GlyphScratch.java", "EngineFeatures.java",
+                               "MovieTextures.java", "MovieReceipts.java", "MovieFrame.java", "MovieFramePool.java",
+                               "PspDisplayClock.java", "PspDisplaySamples.java",
+                               "VideoSharedTexture.java", "MediaSessionOwner.java", "MediaCache.java", "TranslationService.java",
+                               "TranslationCacheKeys.java", "VirtualGamepadView.java", "TouchInputRouter.java")]
+        # GameBridge has target-specific Android compatibility guards. Verify
+        # its integration without replacing it with the standalone variant.
+        bridge = (app / "engine-majiro/src/main/java/org/majiro/player/GameBridge.java").read_text(encoding="utf8")
+        for token in ("imageCacheBudgetBytes(int width,int height)", "GlyphScratch.acquire", "RenderMemoryPolicy.glyphEntries",
+                      "movieSharedFrame()", "movieCpuFrame()", "int[] pspDisplaySnapshot()",
+                      "PspDisplayClock.active(true)", "PspDisplayClock.active(false)",
+                      "requestPresentationRedraw()"):
+            if token not in bridge:
+                raise RuntimeError("Shiori GameBridge is missing " + token)
+        activity = (app / "engine-majiro/src/main/java/org/majiro/player/GameActivity.java").read_text(encoding="utf8")
+        if activity.count("GameBridge.requestPresentationRedraw();") != 2:
+            raise RuntimeError("Shiori must request presentation on resume and window focus")
+        monitor = (app / "engine-majiro/src/main/java/org/majiro/player/GamePerformanceMonitor.java").read_text(encoding="utf8")
+        if '"RENDER_COUNTERS\\n"' not in monitor or '"RENDER_STATS\\n"' in monitor:
+            raise RuntimeError("HUD must query lightweight counters")
+        # Shiori owns monitor lifecycle and launch-time touch overrides in its
+        # overlay variant. Keep those APIs while checking the local layout fix.
+        overlay=(app/"engine-majiro/src/main/java/org/majiro/player/GameSettingsOverlay.java").read_text(encoding="utf8")
+        for token in ("private GamePerformanceMonitor performanceMonitor;",
+                      "performanceMonitor=new GamePerformanceMonitor(activity,layer);",
+                      "void pausePerformanceMonitor()", "void resumePerformanceMonitor()",
+                      "performanceMonitor.close()", 'hasExtra("override_touch_keys")',
+                      "if(r-l==or-ol&&b-t==ob-ot)return;"):
+            if token not in overlay:raise RuntimeError("Shiori GameSettingsOverlay is missing "+token)
+        for original, target in pairs:
+            if not same_bytes(original,target):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(original, target)
+                if not same_bytes(original,target):raise RuntimeError("Runtime synchronization failed: "+str(target))
+            report["synced"].append({"source": str(original), "target": str(target), "bytes":target.stat().st_size})
+        subprocess.run([sys.executable, '-B', '-X', 'utf8',
+                        str(source / 'scripts/analysis/test_compact_area_callbacks.py'),
+                        '--runtime', str(app / 'engine-majiro/src/main/assets/runtime'),
+                        '--output', str(evidence / 'area_callbacks.json')], check=True)
+        for name in ('test_pixel_checkpoint_stream', 'test_native_frame_resume'):
+            with (evidence / (name + '.log')).open('wb') as stream:
+                subprocess.run([sys.executable, '-B', '-X', 'utf8',
+                                str(source / 'scripts/analysis' / (name + '.py'))],
+                               cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        tracked=source_snapshot(app)
+        tools = json.loads((source / "reports/android_toolchain.json").read_text(encoding="utf8"))
+        environment = os.environ.copy()
+        environment["JAVA_HOME"] = tools["java"]
+        environment["PYTHONDONTWRITEBYTECODE"] = "1"
+        command = [str(app / "gradlew.bat"), ":launcher:assembleDebug", "--offline", "--no-daemon",
+                   "--no-build-cache", "--no-configuration-cache", "--max-workers=2", "--console=plain",
+                   "-Pkotlin.compiler.execution.strategy=in-process", "-Pkotlin.incremental=false"]
+        report["command"] = command
+        publish()
+        with (evidence / "gradle.log").open("wb") as stream:
+            subprocess.run(command, cwd=app, env=environment, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        if native_inputs() != receipt["input_snapshot"]:
+            raise RuntimeError("Native sources changed during packaging")
+        if source_snapshot(app)!=tracked:
+            raise RuntimeError("Shiori engine sources changed during packaging")
+        apk_folder = app / "launcher/build/outputs/apk/debug"
+        metadata = json.loads((apk_folder / "output-metadata.json").read_text(encoding="utf8"))
+        artifact, = metadata["elements"]
+        apk = apk_folder / artifact["outputFile"]
+        stripped = evidence / "stripped_libmajiro_game.so"
+        try:
+            shutil.copyfile(library, stripped)
+            strip_tool = Path(tools["sdk"]) / "ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe"
+            subprocess.run([str(strip_tool), "--strip-unneeded", str(stripped)], check=True, capture_output=True)
+            with zipfile.ZipFile(apk) as package:
+                if package.read("lib/arm64-v8a/libmajiro_game.so")!=stripped.read_bytes():
+                    raise RuntimeError("Packaged native library differs from the verified stripped build")
+                for path in runtime_sources:
+                    if package.read("assets/runtime/"+path.name)!=path.read_bytes():
+                        raise RuntimeError("Packaged runtime differs: "+path.name)
+                for name, data in cs2_payload.items():
+                    if package.read(name) != data:
+                        raise RuntimeError('Packaged CS2 payload differs from the pinned APK: ' + name)
+                report['cs2_packaged_libraries_byte_equal'] = sorted(cs2_libraries)
+                report['cs2_packaged_license_files_byte_equal'] = sorted(cs2_payload.keys() - cs2_libraries)
+        finally:
+            stripped.unlink(missing_ok=True)
+        output = args.output.resolve() if args.output else ROOT / "output/shiori" / f"Shiori-{artifact['versionName']}-verified-debug.apk"
+        signer = Path(tools["sdk"]) / "build-tools/36.0.0/apksigner.bat"
+        verification = subprocess.run([str(signer), "verify", "--print-certs", str(apk)],
+                                      env=environment, capture_output=True, check=True)
+        (evidence / "signature.txt").write_bytes(verification.stdout + verification.stderr)
+        certificate = re.search(r"certificate SHA-256 digest: ([0-9a-fA-F]+)", verification.stdout.decode("utf8", "replace"))
+        if not certificate:
+            raise RuntimeError("APK signing certificate was not reported")
+        report["signature"] = certificate.group(1).lower()
+        aligner = Path(tools['sdk']) / 'build-tools/36.0.0/zipalign.exe'
+        subprocess.run([str(aligner), '-c', '-P', '16', '4', str(apk)], check=True, capture_output=True)
+        output.parent.mkdir(parents=True,exist_ok=True)
+        pending = output.with_suffix('.apk.pending')
+        shutil.copyfile(apk, pending)
+        digest = apk_sha256(pending)
+        os.replace(pending, output)
+        output.with_suffix('.sha256').write_text(digest + '  ' + output.name + '\n', encoding='utf8')
+        report.update(status="passed", apk=str(output), bytes=output.stat().st_size,
+                      apk_sha256=digest,
+                      version_name=artifact["versionName"], version_code=artifact["versionCode"],
+                      native_library_metadata=receipt["library_metadata"],
+                      native_package_byte_equal=True,source_inputs=receipt["input_snapshot"],
+                      source_tracking="path, size and modification time in nanoseconds",
+                      verified_packaged_runtime=True,packaged_runtime_files=len(runtime_sources),
+                      sha256_files_written=True,alignment_16k_verified=True)
+        print(json.dumps({key: report[key] for key in ("status", "apk", "bytes")}))
+        return 0
+    except Exception as error:
+        report.update(status="failed", error=str(error))
+        raise
+    finally:
+        publish()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -235,6 +235,7 @@ public final class GameActivity extends SDLActivity {
         keyboardFocused=focused;
         if(!focused)releaseGameKeys();
         super.onWindowFocusChanged(focused);
+        if(focused)GameBridge.requestPresentationRedraw();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         if(ExternalChecker.result(request,result,data))return;
@@ -246,6 +247,7 @@ public final class GameActivity extends SDLActivity {
         keyboardPaused=false;
         if(settingsOverlay!=null)settingsOverlay.resumePerformanceMonitor();
         GameBridge.resume();
+        GameBridge.requestPresentationRedraw();
     }
     @Override protected void onDestroy() {
         destroyed=true;

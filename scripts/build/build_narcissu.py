@@ -11,8 +11,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 from zoneinfo import ZoneInfo
 from zipfile import ZipFile, ZIP_STORED
 
@@ -37,10 +39,17 @@ def main():
     parser.add_argument("--sdk", type=Path, default=Path("D:/AndroidSDK-recovered"))
     parser.add_argument("--java", type=Path, default=Path("C:/Program Files/Eclipse Adoptium/jdk-17.0.18.8-hotspot"))
     parser.add_argument("--output", type=Path, default=ROOT / "output/narcissu" / (APP_NAME + ".apk"))
+    parser.add_argument("--host-source", type=Path,
+                        default=ROOT.parent / ".workbuddy/majiro-psp-platform",
+                        help="Majiro host checkout containing the callback regression")
     args = parser.parse_args()
     stamp = datetime.now(ZoneInfo("Asia/Shanghai"))
     evidence = ROOT / "archive" / stamp.strftime("%Y-%m/%Y%m%d_%H%M%S_narcissu_build")
     evidence.mkdir(parents=True)
+    run([sys.executable, '-B', '-X', 'utf8',
+         args.host_source / 'scripts/analysis/test_compact_area_callbacks.py',
+         '--runtime', ROOT / 'engine-majiro/src/main/assets/runtime',
+         '--output', evidence / 'area_callbacks.json'])
     game = args.game.resolve()
     overlay = args.overlay.resolve() if args.overlay else None
     source_manifest = (overlay or game) / "package-manifest.json"
@@ -99,6 +108,8 @@ def main():
         raise ValueError("Standalone application identity or launcher differs")
     if APP_NAME not in badging:
         raise ValueError("Application title differs")
+    package_info = re.search(r"package: name='[^']+' versionCode='(\d+)' versionName='([^']+)'", badging)
+    if not package_info: raise ValueError("APK version metadata is unavailable")
     with ZipFile(apk) as archive:
         names = archive.namelist()
         packed_game = {name for name in names if name.startswith("assets/game/")}
@@ -125,7 +136,7 @@ def main():
     report = {"status": "passed", "created_at": stamp.isoformat(), "apk": str(args.output.resolve()),
               "sha256": sha(args.output), "bytes": args.output.stat().st_size,
               "application_id": "io.jingyue.narcissu.psp", "application_name": APP_NAME,
-              "version_name": "1.0.0", "version_code": 1, "certificate_sha256": CERT,
+              "version_name": package_info.group(2), "version_code": int(package_info.group(1)), "certificate_sha256": CERT,
               "game_manifest": str(source_manifest), "game_manifest_sha256": sha(source_manifest),
               "game_payload_bytes": bundle["bytes"], "game_files_checked": len(rows),
               "game_files": rows, "cs2_included": False, "device_verified": False,

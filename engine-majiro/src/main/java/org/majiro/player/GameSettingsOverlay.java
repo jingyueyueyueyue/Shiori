@@ -40,7 +40,7 @@ final class GameSettingsOverlay {
         @Override public void run(){
             if(closed||drawer==null)return;
             status.setText(modeLabel(GameBridge.translationMode())+"\n"+
-                TranslationService.call(activity,"status",""));
+                (GameBridge.isTextModeLocked()?"":TranslationService.call(activity,"status","")));
             status.postDelayed(this,1000);
         }
     };
@@ -267,6 +267,7 @@ final class GameSettingsOverlay {
         row(panel,performanceMonitor.isEnabled()?"关闭性能监控":"显示性能监控",()->{
             dismiss();performanceMonitor.toggle();
         });
+        if(!GameBridge.isTextModeLocked()){
         row(panel,"文本与翻译设置",()->TranslationSettingsDialog.show(activity,worker,this::changed));
         row(panel,"开启／关闭在线翻译",()->{
             TranslationSettings saved=TranslationSettings.load(activity);
@@ -277,6 +278,7 @@ final class GameSettingsOverlay {
             try{TranslationSettings.save(activity,next,saved.url,saved.key,saved.model,saved.context);changed();}
             catch(Exception error){Toast.makeText(activity,"未能保存翻译设置",Toast.LENGTH_LONG).show();}
         });
+        }
         if(!narcissuPspShortcuts){
             row(panel,"游戏内保存",()->{dismiss();activity.openWindowMenu(3);});
             row(panel,"游戏内读取",()->{dismiss();activity.openWindowMenu(1);});
