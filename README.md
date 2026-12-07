@@ -9,42 +9,6 @@
 
 [下载测试安装包（Releases）](https://github.com/jingyueyueyueyue/Shiori/releases)
 
-## 性能更新
-
-- 优化 CS2 List 局部回读与 GPU 提交，减少同步等待和重复像素传输。
-- 优化 HG3 按需解码、文字投影缓存及 E-mote 快照与引用路径，降低加载和绘制开销。
-- 优化 Majiro 大场景存档分块、画页回收、剧本热指令和批量数据处理。
-- 优化双引擎画面提交、字形绘制、输入响应与后台恢复。
-
-## 目录说明
-
-- `engine-cs2/upstream-host/`：保存已集成的 CS2 上游宿主基线及逐文件载荷收据；`scripts/build/sync_cs2_shiori.py` 合并完整宿主并校验对应构建的源码一致性，包含帧调度和生命周期变更。
-- `scripts/build/build_shiori_performance.py`：双引擎正式同步与打包入口；`scripts/analysis/test_cs2_sync.py` 检查上游完整合并、冲突拦截和载荷损坏检测。
-- 2026-12-07：本批 Majiro 源码完整离线回归 204/204 通过，正式运行时与 Android 库已同步；《琉璃交错》独立包的 202 个游戏文件与原锁定清单一致。Shiori 仍为 1.5.3，内部版本号升为 13。
-
-- 2026-12-07：Majiro 大场景存档改为有界分块导出，同时补齐紧凑函数目录的原版存档导入和旧帧诊断路径，修复共享透明蒙版的漏回收；正式构建核对包内 Lua、原生库及原签名。根工作区 `scripts/build/build_shiori_performance.py` 新增大场景冷读／原版帧回归门禁，并按收据哈希固定已集成的 CS2 宿主和运行库，避免临时构建文件清理后不能重建。详细问题和验证边界见 `D:/MajiroWorkspace/reports/majiro_performance_review_20261207.md`；本次没有改译文或操作平板。
-
-- `scripts/build/build_rurinokasane.py` 已加入双 Lua 运行时的 106 项菜单/跨脚本回调回归。2026-12-06 的《琉璃交错》独立包已在 `D:/MajiroWorkspace/output/rurinokasane/` 原位更新，202 个游戏文件均符合原清单，固定本地汉化模式及原签名保持；包内修复和旧回执归档于 `D:/MajiroWorkspace/archive/2026-12/20261206_rurinokasane_callback_repair/`。平板实测由用户进行。
-
-- 2026-12-06：Majiro 菜单回调和跨脚本调用已改用 VM 的紧凑函数索引，修复 `majiro_input.lua:218` 的空函数表崩溃。对应宿主回归 `test_compact_area_callbacks.py`（106 项）已加入 `D:/MajiroWorkspace/scripts/build/build_shiori_performance.py`，正式构建在同步运行时资源后执行检查。增量 APK 仅替换两份 Lua 文件，交付与应用数据核对记录位于 PSP 工作区的 `archive/2026-12/20261206_area_callback_repair/`。
-- `scripts/build/build_narcissu.py` 同样在构建前执行这 106 项回调回归；水仙独立 APK 的两份 Lua 资源已与 Shiori 使用相同修复。2026-12-06 的独立包核对及更新记录位于 PSP 工作区 `archive/2026-12/20261206_standalone_callback_repair/`，正式成品位于该工作区 `output/narcissu-release/`。
-
-- `scripts/analysis/verify_android_resume.py`：从后台恢复已打开的静止场景，核对实际屏幕、帧提交、渲染错误、进程及存档身份；支持桌面入口和 MIUI 最近任务的实际卡片选择，游戏内不发送点击。回归证据按日期归入 `archive/`。
-
-- `launcher/`：启动器界面。
-- `engine-majiro/`、`engine-cs2/`、`engine-performance/`：引擎与性能模块。
-- `narcissu/`：水仙应用。
-- `rurinokasane/`：《琉璃交错～妹物语~》独立汉化版应用；原游戏图标适配 Android 自适应遮罩，包内资源直接读取。构建入口 `scripts/build/build_rurinokasane.py` 核对上层 `localization/rurinokasane/android-package-lock.json` 和已验收的 Shiori 1.5.3 引擎，固定本地汉化并关闭语种切换。
-- `scripts/build/`、`scripts/analysis/`：构建与分析脚本。
-- `output/`、`archive/`：产物与归档。
-
-《琉璃交错～妹物语~》正式重建命令为 `python -B -X utf8 scripts/build/build_rurinokasane.py`。首次选定资源时使用 `--pin-inputs` 创建锁定清单，已有锁时拒绝覆盖；常规重建逐文件核对汉化资源并沿用已验收引擎。汉化模式由应用清单固定，缺少补丁时直接报错，设置面板隐藏语种切换。`scripts/analysis/verify_rurinokasane_android.py --apk <APK> --serial <设备>` 核对安装哈希、两次启动、固定语种、直接读取 APK、存档身份及桌面恢复；不发送游戏内输入。GPU 启动验收检查实际截图及呈现计数，不依赖仅 CPU 路径才有的屏幕纹理。
-
-2026-12-05：同步修复 Majiro 从后台返回后灰屏、必须点击才显示的问题。`GameActivity` 在 `onResume` 和重新获焦时经 `GameBridge` 提交专用重绘位，原生宿主屏蔽该位的游戏输入含义；共享 EGL 渲染器使用 SDL 窗口当前的表面，避免最近任务恢复后引用已销毁的表面。源码与完整宿主工程同步。正式构建入口为上层 `scripts/build/build_shiori_performance.py`，核对完整原生库收据并验证生命周期接入；Shiori 仍保持 1.5.3 / versionCode 12，仅替换既有发布的 APK 附件。
-
-水仙独立版为 1.0.1 / versionCode 2。成功读取持久化缓冲区后恢复独立存档目录数组，保持原有存档身份；对应移植生成器和 99 槽冷读检查位于 PSP 水仙工作区。`scripts/build/build_narcissu.py` 按实际 APK 元数据记录版本。当前内置脚本使用完整 PSP display/vtimer ABI，必须与完整宿主配套，不可使用精简 RTC 运行库。未修改译文。
-
-本轮最终 APK 已在小米平板验证：两应用各完成 GPU、CPU 各 3 次最近任务恢复，全部保持同进程、同存档身份、同画面且无新增渲染错误，恢复后没有点击游戏区域。独立版实际冷启动显示原存档并加载到原场景。发布及验收回执为上层 `reports/majiro_save_resume_20261205.json`；GitHub v1.5.3 的标题、说明、标签和目标提交保持不变。
 
 ## 为什么选择 Shiori？
 
@@ -97,6 +61,8 @@
 15. Narcissu 菫
 16. Narcissu Zero
 17. そして煌めく乙女と秘密^5
+18. 片羽
+19. 片羽 ―An' call Belle―
 
 ### CatSystem2 引擎已测试游戏（23 款 · PC 端主测，Android 持续适配中）
 
