@@ -68,6 +68,17 @@ def main():
         subprocess.run([sys.executable, '-B', '-X', 'utf8',
                         str(app / 'scripts/analysis/test_cs2_sync.py')], check=True)
         if args.sync_cs2 or args.cs2_source:
+            transition_source = args.cs2_source.resolve().parent if args.cs2_source else Path(
+                json.loads(RECEIPT.read_text(encoding="utf8"))["source"]).parent
+            transition_check = transition_source / "scripts/analysis/test_transition_regression.py"
+            if not transition_check.is_file():
+                raise RuntimeError("CS2 source is missing the shared transition regression gate")
+            with (evidence / "cs2_transition_regression.log").open("wb") as stream:
+                subprocess.run([sys.executable, "-B", "-X", "utf8", str(transition_check),
+                                "--output", str(evidence / "cs2_transition_regression.json")],
+                               cwd=transition_source, stdout=stream, stderr=subprocess.STDOUT, check=True)
+            report["cs2_transition_regression"] = json.loads(
+                (evidence / "cs2_transition_regression.json").read_text(encoding="utf8"))
             command = [sys.executable, "-B", "-X", "utf8", str(ROOT / "scripts/build/sync_cs2_shiori.py")]
             if args.cs2_source:
                 command += ["--source", str(args.cs2_source.resolve()), "--apk", str(args.cs2_apk.resolve())]
@@ -158,6 +169,12 @@ def main():
                         str(source / 'scripts/analysis/test_compact_area_callbacks.py'),
                         '--runtime', str(app / 'engine-majiro/src/main/assets/runtime'),
                         '--output', str(evidence / 'area_callbacks.json')], check=True)
+        with (evidence / 'legacy_menu_function.log').open('wb') as stream:
+            subprocess.run([sys.executable, '-B', '-X', 'utf8',
+                            str(source / 'scripts/analysis/test_legacy_menu_function.py')],
+                           cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        report['legacy_menu_function_preflight'] = json.loads(
+            (source / 'reports/legacy_menu_function_tests.json').read_text(encoding='utf8'))
         for name in ('test_pixel_checkpoint_stream', 'test_native_frame_resume'):
             with (evidence / (name + '.log')).open('wb') as stream:
                 subprocess.run([sys.executable, '-B', '-X', 'utf8',
