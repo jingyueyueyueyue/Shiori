@@ -99,3 +99,11 @@ Majiro 引擎可直接读取 SUMIRE／煌乙女所用的 FONTCHANGER 替字汉�
 
 - Majiro 引擎：[jingyueyueyueyue/majiro-emulator](https://github.com/jingyueyueyueyue/majiro-emulator)
 - CatSystem2 引擎：[jingyueyueyueyue/CatSystem2-emulator](https://github.com/jingyueyueyueyue/CatSystem2-emulator)
+
+## 存档空间优化（2026-12-09）
+
+- `player/runtime/majiro_store_gc.lua`（Shiori 位于 `engine-majiro/src/main/assets/runtime/`）按全部存档身份索引验证引用，再分批回收失效块与缩略图。损坏／缺失对象会停止清理；不会清空用户有效槽位。
+- Android `SaveChunkIO.java` 在磁盘透明压缩新块并逐批压缩旧有效块，保持 Lua 字节和 SHA-256 内容地址，兼容旧明文块；旧版应用不支持读取新压缩块。
+- Majiro `storage_format=3` 只保留可验证的资源／绘制候选及必要 VM 状态，写槽前比较完整页面指纹，失败保留像素；旧槽自动原子迁移。进度使用独立稀疏位图对象，图形按页面边界分块；外部导存档使用 schema 2 并兼容 schema 1。
+- CS2 通用 `.cs2save` 使用带长度和校验值的 zlib 封装，读取或列出旧 JSON 档时自动原子迁移；只读目录保留旧档并在后续读取重试。原生 CSS／CSG 继续使用原有记录和压缩语义。
+- 引擎 `scripts/analysis/test_save_maintenance.py`、`SaveChunkIOChecks.java` 和 `test_save_upgrade.py` 进入集中验收；Shiori／琉璃直装构建执行相同门禁。调试和验证输出直接归入当月 `archive/`。

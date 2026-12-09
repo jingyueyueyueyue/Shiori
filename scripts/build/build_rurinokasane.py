@@ -129,6 +129,10 @@ def main():
     evidence = WORKSPACE / "archive" / stamp.strftime("%Y-%m/%Y%m%d_%H%M%S_rurinokasane_build")
     evidence.mkdir(parents=True)
     run([sys.executable, '-B', '-X', 'utf8',
+         args.host_source / 'scripts/analysis/test_save_maintenance.py',
+         '--runtime', ROOT / 'engine-majiro/src/main/assets/runtime',
+         '--output', evidence / 'save_maintenance.json'])
+    run([sys.executable, '-B', '-X', 'utf8',
          args.host_source / 'scripts/analysis/test_compact_area_callbacks.py',
          '--runtime', ROOT / 'engine-majiro/src/main/assets/runtime',
          '--output', evidence / 'area_callbacks.json'])

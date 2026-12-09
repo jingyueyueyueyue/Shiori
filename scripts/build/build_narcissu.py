@@ -34,7 +34,10 @@ def run(command, **kwargs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--game", type=Path, required=True)
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--game", type=Path)
+    inputs.add_argument("--reuse-staged-game", action="store_true",
+                        help="reuse staged payload only after matching its previous APK manifest")
     parser.add_argument("--overlay", type=Path, help="verified incremental game package manifest and replacements")
     parser.add_argument("--sdk", type=Path, default=Path("D:/AndroidSDK-recovered"))
     parser.add_argument("--java", type=Path, default=Path("C:/Program Files/Eclipse Adoptium/jdk-17.0.18.8-hotspot"))
@@ -47,17 +50,32 @@ def main():
     evidence = ROOT / "archive" / stamp.strftime("%Y-%m/%Y%m%d_%H%M%S_narcissu_build")
     evidence.mkdir(parents=True)
     run([sys.executable, '-B', '-X', 'utf8',
+         args.host_source / 'scripts/analysis/test_save_maintenance.py',
+         '--runtime', ROOT / 'engine-majiro/src/main/assets/runtime',
+         '--output', evidence / 'save_maintenance.json'])
+    run([sys.executable, '-B', '-X', 'utf8',
          args.host_source / 'scripts/analysis/test_compact_area_callbacks.py',
          '--runtime', ROOT / 'engine-majiro/src/main/assets/runtime',
          '--output', evidence / 'area_callbacks.json'])
-    game = args.game.resolve()
+    stage = ROOT / "narcissu/build/generated/gameAssets"
+    game = (stage / "game").resolve() if args.reuse_staged_game else args.game.resolve()
     overlay = args.overlay.resolve() if args.overlay else None
-    source_manifest = (overlay or game) / "package-manifest.json"
+    if args.reuse_staged_game and overlay:
+        raise ValueError("A staged rebuild cannot change game resources through an overlay")
+    source_manifest = stage / "game-manifest.json" if args.reuse_staged_game else (overlay or game) / "package-manifest.json"
     manifest_raw = source_manifest.read_bytes()
     source = json.loads(manifest_raw)
-    if source.get("game_id") != "Narcissu_PSP_ULJM05674_2x" or source.get("variant") != "native2x_original_cri_audio":
+    if source.get("game_id") != "Narcissu_PSP_ULJM05674_2x" or (not args.reuse_staged_game and source.get("variant") != "native2x_original_cri_audio"):
         raise ValueError("Select the verified native2x compact Narcissu game package")
-    stage = ROOT / "narcissu/build/generated/gameAssets"
+    if args.reuse_staged_game:
+        previous = ROOT / "narcissu/build/outputs/apk/debug/narcissu-debug.apk"
+        with ZipFile(previous) as package:
+            if json.loads(package.read("assets/game-manifest.json")) != source:
+                raise ValueError("Staged game differs from the previously packaged manifest")
+            for row in source["files"]:
+                with package.open("assets/game/" + row["path"]) as stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() != row["sha256"]:
+                        raise ValueError("Previous APK game member differs: " + row["path"])
     stage.mkdir(parents=True, exist_ok=True)
     rows = []
     expected_names = {"game-manifest.json"}
@@ -132,7 +150,9 @@ def main():
         sha((overlay if overlay and (overlay / row["path"]).is_file() else game) / row["path"]) != row["sha256"] for row in rows):
         raise ValueError("Game sources changed during APK construction")
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(apk, args.output)
+    pending = args.output.with_suffix(".apk.pending")
+    shutil.copyfile(apk, pending)
+    os.replace(pending, args.output)
     report = {"status": "passed", "created_at": stamp.isoformat(), "apk": str(args.output.resolve()),
               "sha256": sha(args.output), "bytes": args.output.stat().st_size,
               "application_id": "io.jingyue.narcissu.psp", "application_name": APP_NAME,
@@ -143,6 +163,7 @@ def main():
               "evidence": str(evidence)}
     (evidence / "report.json").write_text(json.dumps(report, ensure_ascii=True, indent=2) + "\n", encoding="utf8")
     args.output.with_suffix(".sha256").write_text(report["sha256"] + "  " + args.output.name + "\n", encoding="utf8")
+    args.output.with_suffix(".build.json").write_text(json.dumps(report, ensure_ascii=True, indent=2) + "\n", encoding="utf8")
     print(json.dumps(report, ensure_ascii=True), flush=True)
 
 

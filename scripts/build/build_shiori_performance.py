@@ -131,7 +131,7 @@ def main():
         pairs += [(source / "player/android/src/org/majiro/player" / name,
                    app / "engine-majiro/src/main/java/org/majiro/player" / name)
                   for name in ("RenderMemoryPolicy.java", "GlyphScratch.java", "EngineFeatures.java",
-                               "PcFontPatch.java", "PcFontCodec.java", "PcFontTypography.java", "PatchManifest.java",
+                               "SaveObjectCatalog.java", "SaveChunkIO.java", "SaveMigration.java", "PspSavedataStore.java", "PcFontPatch.java", "PcFontCodec.java", "PcFontTypography.java", "PatchManifest.java",
                                "MovieTextures.java", "MovieReceipts.java", "MovieFrame.java", "MovieFramePool.java",
                                "PspDisplayClock.java", "PspDisplaySamples.java",
                                "VideoSharedTexture.java", "MediaSessionOwner.java", "MediaCache.java", "TranslationService.java",
@@ -144,7 +144,7 @@ def main():
                       "message=displayPcFontText(message)", "resolvedFace=resolvePcFontFace(resolvedFace)",
                       "movieSharedFrame()", "movieCpuFrame()", "int[] pspDisplaySnapshot()",
                       "PspDisplayClock.active(true)", "PspDisplayClock.active(false)",
-                      "requestPresentationRedraw()"):
+                      "requestPresentationRedraw()", "save_gc_indexes", "saveObjectCatalog.changed(name)"):
             if token not in bridge:
                 raise RuntimeError("Shiori GameBridge is missing " + token)
         activity = (app / "engine-majiro/src/main/java/org/majiro/player/GameActivity.java").read_text(encoding="utf8")
@@ -172,6 +172,14 @@ def main():
                         str(source / 'scripts/analysis/test_compact_area_callbacks.py'),
                         '--runtime', str(app / 'engine-majiro/src/main/assets/runtime'),
                         '--output', str(evidence / 'area_callbacks.json')], check=True)
+        with (evidence / 'save_maintenance.log').open('wb') as stream:
+            subprocess.run([sys.executable, '-B', '-X', 'utf8',
+                            str(source / 'scripts/analysis/test_save_maintenance.py'),
+                            '--runtime', str(app / 'engine-majiro/src/main/assets/runtime'),
+                            '--output', str(evidence / 'save_maintenance.json')],
+                           cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        report['save_maintenance_preflight'] = json.loads(
+            (evidence / 'save_maintenance.json').read_text(encoding='utf8'))
         with (evidence / 'pc_font_patch.log').open('wb') as stream:
             subprocess.run([sys.executable, '-B', '-X', 'utf8',
                             str(source / 'scripts/analysis/test_pc_font_patch.py')],
@@ -202,7 +210,7 @@ def main():
         environment["JAVA_HOME"] = tools["java"]
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
         command = [str(app / "gradlew.bat"), ":launcher:assembleDebug", "--offline", "--no-daemon",
-                   "--no-build-cache", "--no-configuration-cache", "--max-workers=2", "--console=plain",
+                   "--no-build-cache", "--no-configuration-cache", "--max-workers=1", "--console=plain", "--stacktrace",
                    "-Pkotlin.compiler.execution.strategy=in-process", "-Pkotlin.incremental=false"]
         report["command"] = command
         publish()
@@ -251,6 +259,17 @@ def main():
         digest = apk_sha256(pending)
         os.replace(pending, output)
         output.with_suffix('.sha256').write_text(digest + '  ' + output.name + '\n', encoding='utf8')
+        if not args.output:
+            canonical=output.parent/f"Shiori-{artifact['versionName']}.apk"
+            alias_pending=canonical.with_suffix('.apk.pending')
+            alias_pending.unlink(missing_ok=True)
+            try:os.link(output,alias_pending)
+            except OSError:shutil.copyfile(output,alias_pending)
+            os.replace(alias_pending,canonical)
+            canonical.with_suffix('.sha256').write_text(digest+'  '+canonical.name+'\n',encoding='utf8')
+            report['canonical_apk']=str(canonical)
+            report['canonical_apk_sha256']=apk_sha256(canonical)
+            if report['canonical_apk_sha256']!=digest:raise RuntimeError('Canonical APK differs from verified package')
         report.update(status="passed", apk=str(output), bytes=output.stat().st_size,
                       apk_sha256=digest,
                       version_name=artifact["versionName"], version_code=artifact["versionCode"],
