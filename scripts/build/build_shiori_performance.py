@@ -131,6 +131,7 @@ def main():
         pairs += [(source / "player/android/src/org/majiro/player" / name,
                    app / "engine-majiro/src/main/java/org/majiro/player" / name)
                   for name in ("RenderMemoryPolicy.java", "GlyphScratch.java", "EngineFeatures.java",
+                               "PcFontPatch.java", "PcFontCodec.java", "PcFontTypography.java", "PatchManifest.java",
                                "MovieTextures.java", "MovieReceipts.java", "MovieFrame.java", "MovieFramePool.java",
                                "PspDisplayClock.java", "PspDisplaySamples.java",
                                "VideoSharedTexture.java", "MediaSessionOwner.java", "MediaCache.java", "TranslationService.java",
@@ -139,6 +140,8 @@ def main():
         # its integration without replacing it with the standalone variant.
         bridge = (app / "engine-majiro/src/main/java/org/majiro/player/GameBridge.java").read_text(encoding="utf8")
         for token in ("imageCacheBudgetBytes(int width,int height)", "GlyphScratch.acquire", "RenderMemoryPolicy.glyphEntries",
+                      "PcFontPatch.parse(readRootFile(\"hook.ini\"))", "pcFont.codec.convert",
+                      "message=displayPcFontText(message)", "resolvedFace=resolvePcFontFace(resolvedFace)",
                       "movieSharedFrame()", "movieCpuFrame()", "int[] pspDisplaySnapshot()",
                       "PspDisplayClock.active(true)", "PspDisplayClock.active(false)",
                       "requestPresentationRedraw()"):
@@ -169,6 +172,19 @@ def main():
                         str(source / 'scripts/analysis/test_compact_area_callbacks.py'),
                         '--runtime', str(app / 'engine-majiro/src/main/assets/runtime'),
                         '--output', str(evidence / 'area_callbacks.json')], check=True)
+        with (evidence / 'pc_font_patch.log').open('wb') as stream:
+            subprocess.run([sys.executable, '-B', '-X', 'utf8',
+                            str(source / 'scripts/analysis/test_pc_font_patch.py')],
+                           cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        report['pc_font_patch_preflight'] = json.loads(
+            (source / 'reports/pc_font_patch_tests.json').read_text(encoding='utf8'))
+        with (evidence / 'movie_wait_skip.log').open('wb') as stream:
+            subprocess.run([sys.executable, '-B', '-X', 'utf8',
+                            str(source / 'scripts/analysis/test_movie_wait_skip.py'),
+                            '--runtime', str(app / 'engine-majiro/src/main/assets/runtime')],
+                           cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        report['movie_wait_skip_preflight'] = json.loads(
+            (source / 'reports/movie_wait_skip_tests.json').read_text(encoding='utf8'))
         with (evidence / 'legacy_menu_function.log').open('wb') as stream:
             subprocess.run([sys.executable, '-B', '-X', 'utf8',
                             str(source / 'scripts/analysis/test_legacy_menu_function.py')],

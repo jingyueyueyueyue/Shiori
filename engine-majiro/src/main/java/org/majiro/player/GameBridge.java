@@ -52,6 +52,7 @@ public final class GameBridge {
     private static String sourceIdentity;
     private static String textIdentity;
     private static PatchManifest patchManifest;
+    private static PcFontTypography pcFont;
     private static volatile String launchTextMode;
     private static String lockedTextMode;
     private static volatile String launchFailure;
@@ -146,7 +147,7 @@ public final class GameBridge {
         gameButtons.set(0);
         GameWindowCommands.reset();
         GameTouchKeys.reset();
-        patchManifest=null;textIdentity=null;legacySaveIdentity=null;
+        patchManifest=null;pcFont=null;textIdentity=null;legacySaveIdentity=null;
         launchTextMode=TranslationSettings.load(activity).mode;
         String overrideTextMode=activity.getIntent().getStringExtra("override_text_mode");
         if(overrideTextMode!=null&&TextMode.valid(overrideTextMode))launchTextMode=overrideTextMode;
@@ -336,7 +337,43 @@ public final class GameBridge {
             }
         }
         patchManifest=PatchManifest.parse(text,inspectLocal);
+        if(text==null){
+            PcFontPatch candidate=PcFontPatch.parse(readRootFile("hook.ini"));
+            if(candidate!=null){
+                if(!inspectLocal)throw new IllegalArgumentException(
+                    "This folder contains a PC font patch. Select Auto or Local; Original/Online require original game files.");
+                // An undeclared simulator overlay must not be silently displaced.
+                TextMode.resolve("auto",patchManifest,new TextMode.Resources(){
+                    @Override public boolean file(String path)throws Exception{return resolve(path)!=null;}
+                    @Override public boolean populated(String path)throws Exception{
+                        Uri directory=resolve(path);
+                        return directory!=null&&!children(documentId(directory)).isEmpty();
+                    }
+                });
+                byte[] font=readRootFile(candidate.file);
+                String configuration=candidate.configuration(font);
+                pcFont=new PcFontTypography(context,candidate,font);
+                patchManifest=PatchManifest.pcFont(configuration);
+                DiagnosticLog.write("text","PC FONTCHANGER CP932: "+candidate.file);
+            }
+        }
         return patchManifest;
+    }
+    private static byte[] readRootFile(String name)throws Exception{
+        Uri uri=resolve(name);
+        if(uri==null)return null;
+        try(InputStream input=openInput(uri)){
+            if(input==null)throw new IllegalStateException("Cannot read PC font patch file: "+name);
+            return readBounded(input);
+        }
+    }
+    private static String displayPcFontText(String text){
+        if(pcFont==null)return text;
+        try{return pcFont.codec.display(text);}
+        catch(Exception error){throw new IllegalStateException("PC patch display text",error);}
+    }
+    private static Typeface resolvePcFontFace(Typeface requested){
+        return pcFont==null?requested:pcFont.resolve(requested);
     }
     public static String patchConfiguration() throws Exception{return patches().configuration();}
     public static String[] patchLayers() throws Exception{return patches().layerRows();}
@@ -734,6 +771,7 @@ public final class GameBridge {
     }
 
     public static byte[] convert(byte[] text, String from, String to) throws Exception {
+        if(pcFont!=null)return pcFont.codec.convert(text,from,to);
         return TextCodec.convert(text, from, to);
     }
 
@@ -777,6 +815,7 @@ public final class GameBridge {
     }
 
     public static int[] glyphs(String face, int height, int[] steps, String message, boolean boxed) {
+        message=displayPcFontText(message);
         final int quality=fontQualityMode==0?1:4;
         int[] codepoints = message.codePoints().toArray();
         if(height<=0||height>4096||steps==null||(boxed?steps.length<2:steps.length!=codepoints.length))
@@ -802,6 +841,7 @@ public final class GameBridge {
             privateFace=OriginalTypefaces.resolve(context,PatchTypography.family(face));
         Typeface resolvedFace=PatchTypography.apply(face,privateFace!=null?privateFace:
             customTypeface!=null?customTypeface:Typeface.create(PatchTypography.family(face),Typeface.NORMAL));
+        resolvedFace=resolvePcFontFace(resolvedFace);
         StringBuilder cacheKeyBuilder=new StringBuilder(face.length()+message.length()+80);
         cacheKeyBuilder.append(face).append('\0').append(height).append('\0').append(quality)
             .append('\0').append(boxed?1:0);
@@ -1040,6 +1080,7 @@ public final class GameBridge {
                     activeDialogRequest = request;
                     activeDialog = builder.create();
                     activeDialog.show();
+                    if(pcFont!=null)pcFont.displayDialog(activeDialog.getWindow().getDecorView());
                     if ((request.flags & 0x300) == 0x100 && buttons != 0)
                         activeDialog.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus();
                 } catch (RuntimeException error) {
@@ -1748,5 +1789,6 @@ public final class GameBridge {
         fileRoot=null;
         tree=null;
         rootId=null;
+        pcFont=null;
     }
 }
