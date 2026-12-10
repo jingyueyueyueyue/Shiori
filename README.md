@@ -106,6 +106,28 @@ Majiro 引擎可直接读取 SUMIRE／煌乙女所用的 FONTCHANGER 替字汉�
 - Majiro 引擎：[jingyueyueyueyue/majiro-emulator](https://github.com/jingyueyueyueyue/majiro-emulator)
 - CatSystem2 引擎：[jingyueyueyueyue/CatSystem2-emulator](https://github.com/jingyueyueyueyue/CatSystem2-emulator)
 
+## 源码结构
+
+公开仓库只包含启动器、内置的两套引擎和通用构建脚本。
+
+| 目录 | 说明 |
+| --- | --- |
+| `launcher/` | Compose 书架界面、游戏库、封面与设置 |
+| `engine-majiro/`、`engine-cs2/` | 内置的双引擎（Java 宿主、Lua 运行时和 ARM64 原生库），由 `scripts/build/` 从两个引擎仓库同步 |
+| `engine-performance/` | 双引擎共用的性能监控组件 |
+| `scripts/build/` | `sync_cs2_shiori.py`（同步 CS2 宿主与库）和 `build_shiori_performance.py`（正式构建入口） |
+| `scripts/tests/`、`scripts/tools/` | 引擎同步校验与真机检查 |
+| `CHANGELOG.md` | 按日期记录启动器与内置引擎的改动 |
+
+单游戏独立包（例如《水仙》《琉璃交错》）属于工作区里的游戏工程，不是 Shiori 源码。它们作为本地 Gradle 模块存在时，由不进仓库的 `standalone.settings.gradle.kts` 挂载：
+
+```kotlin
+include(":narcissu", ":rurinokasane")
+project(":narcissu").projectDir = file("../workbench/standalone/narcissu/module")
+project(":rurinokasane").projectDir = file("../workbench/standalone/rurinokasane/module")
+```
+
+`build_shiori_performance.py` 按 `D:\MajiroWorkspace` 的布局查找同级目录：本仓库位于 `Shiori\`，Majiro 源码位于 `.workbuddy\majiro-psp-platform\`，CS2 源码位置记录在 `engine-cs2/upstream-host/integration.json`。
 ## 存档空间优化（2026-12-09）
 
 - `player/runtime/majiro_store_gc.lua`（Shiori 位于 `engine-majiro/src/main/assets/runtime/`）按全部存档身份索引验证引用，再分批回收失效块与缩略图。损坏／缺失对象会停止清理；不会清空用户有效槽位。
@@ -113,4 +135,4 @@ Majiro 引擎可直接读取 SUMIRE／煌乙女所用的 FONTCHANGER 替字汉�
 - Majiro `storage_format=3` 只保留可验证的资源／绘制候选及必要 VM 状态，写槽前比较完整页面指纹，失败保留像素；旧槽自动原子迁移。进度使用独立稀疏位图对象，图形按页面边界分块；外部导存档使用 schema 2 并兼容 schema 1。
 - 2026-12-10 源码继续更新为 `storage_format=4`：剧情槽移除当前系统变量／注册表的无效副本，以及系统档中已有的已读标记；微小图形对象合并写入，降低 Android 文件分配与索引开销。旧槽独有标记、完整回看、动态像素回退和外部档自包含行为保留，格式 3 逐槽自动迁移。`test_save_slot_compaction.py` 已纳入 Shiori、琉璃及水仙构建门禁，本项尚未重打 APK。
 - CS2 通用 `.cs2save` 使用带长度和校验值的 zlib 封装，读取或列出旧 JSON 档时自动原子迁移；只读目录保留旧档并在后续读取重试。原生 CSS／CSG 继续使用原有记录和压缩语义。
-- 引擎 `scripts/analysis/test_save_maintenance.py`、`SaveChunkIOChecks.java` 和 `test_save_upgrade.py` 进入集中验收；Shiori／琉璃直装构建执行相同门禁。调试和验证输出直接归入当月 `archive/`。
+- 引擎 `scripts/tests/test_save_maintenance.py`、`SaveChunkIOChecks.java` 和 `test_save_upgrade.py` 进入集中验收；Shiori／琉璃直装构建执行相同门禁。调试和验证输出直接归入当月 `archive/`。

@@ -19,5 +19,10 @@ include(":launcher")
 include(":engine-performance")
 include(":engine-majiro")
 include(":engine-cs2")
-include(":narcissu")
-include(":rurinokasane")
+
+// Single-game standalone apps are workspace projects, not Shiori source.
+// A local, untracked file may mount them; see README "工作区布局".
+val standalone = file("standalone.settings.gradle.kts")
+if (standalone.isFile) {
+    apply(from = standalone)
+}

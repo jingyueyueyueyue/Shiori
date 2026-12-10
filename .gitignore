@@ -11,3 +11,4 @@ local.properties
 /archive/
 .cxx/
 .externalNativeBuild/
+/standalone.settings.gradle.kts

@@ -1,6 +1,6 @@
 {
   "status": "synced",
-  "source": "D:\\\u8fc5\u96f7\u4e0b\u8f7d\\CS2\\simulator",
+  "source": "D:\\MajiroWorkspace\\CatSystem2-emulator\\simulator",
   "native_apk": "D:\\\u8fc5\u96f7\u4e0b\u8f7d\\CS2\\archive\\2026-12\\20261210_105753_160258_android_integration\\cs2-player.apk",
   "apk_sha256": "3c072a6e3ea5c0636e2dbbfd5178bd42ca5ac299cc20159a5038dca8c3e87d6d",
   "host_source_hashes": {

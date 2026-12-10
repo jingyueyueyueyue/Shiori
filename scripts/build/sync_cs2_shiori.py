@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[3]
-BASELINE = ROOT / 'unified-launcher/engine-cs2/upstream-host'
+BASELINE = ROOT / 'Shiori/engine-cs2/upstream-host'
 RECEIPT = BASELINE / 'integration.json'
 ARM64 = 'lib/arm64-v8a/'
 LICENSES = 'assets/third-party/'
@@ -164,7 +164,7 @@ def main():
     build_provenance = verify_build_pair(source, apk)
     verify_baseline(json.loads(RECEIPT.read_text(encoding='utf8')))
 
-    target = ROOT / 'unified-launcher/engine-cs2/src/main'
+    target = ROOT / 'Shiori/engine-cs2/src/main'
     files = host_files(source, target)
     payload = read_payload(apk)
     source_hashes = host_source_hashes(source)

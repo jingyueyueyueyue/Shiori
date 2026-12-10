@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">水仙 如果还有明天</string>
-    <string name="loading">正在启动游戏…</string>
-    <string name="preparation_failed">游戏启动失败</string>
-    <string name="retry">重试</string>
-    <string name="exit">退出</string>
-</resources>
