@@ -1,8 +1,8 @@
 {
   "status": "synced",
   "source": "D:\\\u8fc5\u96f7\u4e0b\u8f7d\\CS2\\simulator",
-  "native_apk": "D:\\\u8fc5\u96f7\u4e0b\u8f7d\\CS2\\archive\\2026-12\\20261209_181625_250083_android_integration\\cs2-player.apk",
-  "apk_sha256": "b556ca970b9d53abd8d94152a990e3521760bc512e4a1dbeceab0c52e1eb3bf0",
+  "native_apk": "D:\\\u8fc5\u96f7\u4e0b\u8f7d\\CS2\\archive\\2026-12\\20261210_105753_160258_android_integration\\cs2-player.apk",
+  "apk_sha256": "3c072a6e3ea5c0636e2dbbfd5178bd42ca5ac299cc20159a5038dca8c3e87d6d",
   "host_source_hashes": {
     "android/app/src/main/java/org/catsystem2/player/HostWire.java": "625c4b1c92d39a092ce00862235c2bd378db09ae2efb062064b0957963ac9cc1",
     "android/app/src/main/cpp/bridge.c": "cdb5b8e2b93996f30d9afcca2d01c97b650a1c70d208e1d4745a07068692fa04",
@@ -16,8 +16,8 @@
     "lib/arm64-v8a/libavcodec.so": "209c807ce02758dc4429d45c39c56f738607e5440c7c4a1ea6755d1eee03c107",
     "lib/arm64-v8a/libavformat.so": "23a3aeeea7bba344725d80636eff726555b441584b91c517da35f0e1a5393c38",
     "lib/arm64-v8a/libavutil.so": "9a975923c8d4a02bd1b3efa79afd3ec4ebdde8e7f4f962f459ee96a60f6eb096",
-    "lib/arm64-v8a/libcs2_android.so": "5b31b77bf2dc6a702ff5fa601cb35d432f03b38d44c7b579f4ec8119a55d8e52",
-    "lib/arm64-v8a/libcs2_android_bridge.so": "24d2b926f029e68c1f89fb4a655253901b8a9414fb563d02b62ad57b3224eedb",
+    "lib/arm64-v8a/libcs2_android.so": "b12a2972c5a386d12b899097d2c3004acebd5f2f5f05979abd2087b20e7e5e69",
+    "lib/arm64-v8a/libcs2_android_bridge.so": "20cee725af9a475f6b71da3969bfae553ac2d29c5425ac2a191ded698b422822",
     "lib/arm64-v8a/libcs2_media.so": "aadcf243d0a7fe1d1c5684517d9db225130362a275f9b772bd5e391aa004f723",
     "lib/arm64-v8a/libswresample.so": "ae9d128a49274f8e565bcf8fd03a4f5ac8be66ccca0ccb49ff88a23b6645dc77",
     "lib/arm64-v8a/libswscale.so": "c34b45bd2ad8309f27b9118f908b826169201411f54eba6fd60ed909bea6e022",
@@ -43,16 +43,7 @@
     "java/org/catsystem2/player/PlayerEngineActivity.java": "abbc189566bca93246c2a24944d0136e6c3110c0f40ba9286b5b0c8e489d3308",
     "kotlin/org/catsystem2/player/PlayerActivity.kt": "7c99a6348ec38d48870c30dec998b3480959e84171352f28bf12b8d3bc4ec50f"
   },
-  "changed": [
-    "jniLibs/arm64-v8a/libavcodec.so",
-    "jniLibs/arm64-v8a/libavformat.so",
-    "jniLibs/arm64-v8a/libavutil.so",
-    "jniLibs/arm64-v8a/libcs2_android.so",
-    "jniLibs/arm64-v8a/libcs2_android_bridge.so",
-    "jniLibs/arm64-v8a/libswresample.so",
-    "jniLibs/arm64-v8a/libswscale.so",
-    "assets/third-party/ffmpeg/build-plan.json"
-  ],
+  "changed": [],
   "libraries": [
     {
       "name": "libavcodec.so",
@@ -68,7 +59,7 @@
     },
     {
       "name": "libcs2_android.so",
-      "bytes": 29344272
+      "bytes": 25510760
     },
     {
       "name": "libcs2_android_bridge.so",
@@ -89,11 +80,11 @@
   ],
   "external_launch_and_shared_hud_preserved": true,
   "native_payload_direct_byte_equal": true,
-  "evidence": "D:\\MajiroWorkspace\\archive\\2026-12\\20261209_183214_shiori_cs2_sync",
+  "evidence": "D:\\MajiroWorkspace\\archive\\2026-12\\20261210_112150_shiori_cs2_sync",
   "build_provenance": {
-    "source_sha256": "5e28bb2039b16b36dd4429fefec887218b16fbd3fd02981beb2033f2c7ebf49a",
-    "source_commit": "5665db781df1fe0b8e9c61f3e291786df5433249",
-    "build_receipt": "D:\\\u8fc5\u96f7\u4e0b\u8f7d\\CS2\\archive\\2026-12\\20261209_181625_250083_android_integration\\build.json",
+    "source_sha256": "c3185b3de2a705447fa46f00c0c0aff7f6c165da136b79c556933129cf1ad596",
+    "source_commit": "3c6d619543fc374cfbe165f3cb4e8bb2928e5d63",
+    "build_receipt": "D:\\\u8fc5\u96f7\u4e0b\u8f7d\\CS2\\archive\\2026-12\\20261210_105753_160258_android_integration\\build.json",
     "source_consistent": true
   }
 }

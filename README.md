@@ -40,6 +40,12 @@
 
 Majiro 引擎可直接读取 SUMIRE／煌乙女所用的 FONTCHANGER 替字汉化：保留原 PC 补丁的 ARC、hook.ini 和配套 TTF，选择“自动”或“本地汉化”即可读取，无需转换脚本或安装 Windows 字体。首批支持日文代码页（CHARSET=128）的常见配置；已有模拟器专用补丁优先。本项自 1.5.5 起随安装包提供。
 
+1.5.6（versionCode 19）汇总三项 SUMIRE 修复：存档／读档菜单缩略图允许原版透明度 `-1`；隐藏菜单项的 `0×0` 画页按原 EXE 提升为 `1×1`；读档前重建紧凑脚本丢失的 `positions` 惰性索引，避免 `checkpoint source position missing`。正式打包保留原 EXE 像素对照、双 Lua 重放、42 组画页尺寸对照和真实菜单导航回放。
+
+本轮同时优化转场与场景整理：Majiro 对同页、同坐标、1:1 原尺寸、无旋转且无蒙版的 32 位 `modify` 跳过整页快照，GPU 分派避免因此物化待合成页；对 SUMIRE 实际使用的跨页、非等比、零旋转仿射拷贝，将纵向采样与源行检查提升到行外，保留原除法、`floor` 和混合顺序。CS2 在深度索引完整后复用平面注册关系，不再为每次场景捕获重建集合。专项以旧算法逐像素／逐顺序对拍，并记录桌面优化前后中位数与 P95；这些数据不代替 Android 真机转场采样。CS2 更新继续核验完整宿主、原生库、签名及 16 KiB 对齐。
+
+工作区 `scripts/build/install_shiori_verified.py` 可依据成功构建收据覆盖安装，安装前备份指定游戏数据，安装后逐文件确认存档与设置未变；安装证据保存至工作区日期归档。
+
 ## 已测试游戏汇总（共 37 款）
 
 以下汇总了底层两个模拟器目前已经验证测试过的游戏，供参考兼容情况（不同版本、汉化补丁与设备表现可能存在差异）：
@@ -105,5 +111,6 @@ Majiro 引擎可直接读取 SUMIRE／煌乙女所用的 FONTCHANGER 替字汉�
 - `player/runtime/majiro_store_gc.lua`（Shiori 位于 `engine-majiro/src/main/assets/runtime/`）按全部存档身份索引验证引用，再分批回收失效块与缩略图。损坏／缺失对象会停止清理；不会清空用户有效槽位。
 - Android `SaveChunkIO.java` 在磁盘透明压缩新块并逐批压缩旧有效块，保持 Lua 字节和 SHA-256 内容地址，兼容旧明文块；旧版应用不支持读取新压缩块。
 - Majiro `storage_format=3` 只保留可验证的资源／绘制候选及必要 VM 状态，写槽前比较完整页面指纹，失败保留像素；旧槽自动原子迁移。进度使用独立稀疏位图对象，图形按页面边界分块；外部导存档使用 schema 2 并兼容 schema 1。
+- 2026-12-10 源码继续更新为 `storage_format=4`：剧情槽移除当前系统变量／注册表的无效副本，以及系统档中已有的已读标记；微小图形对象合并写入，降低 Android 文件分配与索引开销。旧槽独有标记、完整回看、动态像素回退和外部档自包含行为保留，格式 3 逐槽自动迁移。`test_save_slot_compaction.py` 已纳入 Shiori、琉璃及水仙构建门禁，本项尚未重打 APK。
 - CS2 通用 `.cs2save` 使用带长度和校验值的 zlib 封装，读取或列出旧 JSON 档时自动原子迁移；只读目录保留旧档并在后续读取重试。原生 CSS／CSG 继续使用原有记录和压缩语义。
 - 引擎 `scripts/analysis/test_save_maintenance.py`、`SaveChunkIOChecks.java` 和 `test_save_upgrade.py` 进入集中验收；Shiori／琉璃直装构建执行相同门禁。调试和验证输出直接归入当月 `archive/`。

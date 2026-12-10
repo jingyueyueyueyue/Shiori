@@ -199,11 +199,19 @@ def main():
                            cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
         report['legacy_menu_function_preflight'] = json.loads(
             (source / 'reports/legacy_menu_function_tests.json').read_text(encoding='utf8'))
-        for name in ('test_pixel_checkpoint_stream', 'test_native_frame_resume'):
+        for name in ('test_pixel_checkpoint_stream', 'test_native_frame_resume', 'test_save_slot_compaction',
+                     'test_sprite_negative_transparency', 'test_page_dimension_normalization',
+                     'test_sumire_checkpoint_positions', 'test_modify_inplace'):
             with (evidence / (name + '.log')).open('wb') as stream:
                 subprocess.run([sys.executable, '-B', '-X', 'utf8',
                                 str(source / 'scripts/analysis' / (name + '.py'))],
                                cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        with (evidence / 'sumire_save_menu.log').open('wb') as stream:
+            subprocess.run([sys.executable, '-B', '-X', 'utf8',
+                            str(ROOT / 'scripts/analysis/verify_sumire_save_menu.py')],
+                           cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        report['sumire_save_menu_preflight'] = json.loads(
+            (ROOT / 'reports/sumire_save_menu_20261210.json').read_text(encoding='utf8'))
         tracked=source_snapshot(app)
         tools = json.loads((source / "reports/android_toolchain.json").read_text(encoding="utf8"))
         environment = os.environ.copy()

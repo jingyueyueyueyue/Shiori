@@ -11,8 +11,8 @@ android {
         applicationId = "io.jingyue.shiori"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.5.5"
+        versionCode = 19
+        versionName = "1.5.6"
         ndk { abiFilters += "arm64-v8a" }
     }
 
