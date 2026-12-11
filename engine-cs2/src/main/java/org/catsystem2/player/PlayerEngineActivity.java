@@ -155,6 +155,8 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     private static final int FRAME_CHANGED = 1;
     private static final int FRAME_UNCHANGED = 4;
     private static final int FRAME_MOVIE = 5;
+    private static final int INPUT_POLL_MOVIE_LIFECYCLE = 12;
+    private static final long MOVIE_LIFECYCLE_POLL_MS = 10;
     private static final int GAME_MENU_EFFECT_SETTINGS = 40027;
     private static final int GAME_MENU_MESSAGE_LIST = 40047;
     // Keep the scalar fields and payload slots in sync with bridge.c.
@@ -257,6 +259,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     private long activeInputConnectionId;
     private boolean running;
     private boolean frameScheduled;
+    private boolean movieLifecyclePending;
     private long nextFrame;
     private int pendingHostReceipts;
     private boolean hostReceiptBackoff;
@@ -424,8 +427,13 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
             .setOnAudioFocusChangeListener(change -> {
                 audioFocusGranted = change == AudioManager.AUDIOFOCUS_GAIN;
                 worker.post(() -> {
-                    if (session != 0 && nativeInput(session, 8, audioFocusGranted ? 0 : 1, 0) < 0) {
-                        stopWithError("声音状态更新失败", new IOException(nativeErrorText()));
+                    if (session != 0) {
+                        int result = nativeInput(session, 8, audioFocusGranted ? 0 : 1, 0);
+                        if (result < 0) {
+                            stopWithError("声音状态更新失败", new IOException(nativeErrorText()));
+                            return;
+                        }
+                        updateMovieLifecyclePoll(result);
                     }
                 });
             }, ui).build();
@@ -954,6 +962,8 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         endFrameWorkHint();
         worker.removeCallbacks(frame);
         frameScheduled = false;
+        worker.removeCallbacks(movieLifecyclePoll);
+        movieLifecyclePending = false;
         pendingHostReceipts = 0;
         hostReceiptBackoff = false;
         latestFrame = postedFrame = movieFrame = 0;
@@ -1035,9 +1045,11 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                 if (nativeInput(session, 8, audioFocusGranted ? 0 : 1, 0) < 0) {
                     throw new IOException(nativeErrorText());
                 }
-                if (nativeInput(session, 5, paused ? 0 : 1, 0) < 0) {
+                int lifecycle = nativeInput(session, 5, paused ? 0 : 1, 0);
+                if (lifecycle < 0) {
                     throw new IOException(nativeErrorText());
                 }
+                updateMovieLifecyclePoll(lifecycle);
                 final int width = frameWidth = nativeSize(session, 0);
                 final int height = frameHeight = nativeSize(session, 1);
                 if (width <= 0 || height <= 0) throw new IOException("游戏画面尺寸无效");
@@ -1070,11 +1082,33 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     }
 
     private void scheduleFrame() {
-        if (frameScheduled || !running || paused || renderSurface == null
+        if (frameScheduled || !running || paused || movieLifecyclePending || renderSurface == null
                 || !isCurrent(sessionGeneration)) return;
         frameScheduled = true;
         worker.postAtTime(frame, Math.max(SystemClock.uptimeMillis(), nextFrame));
     }
+
+    private void updateMovieLifecyclePoll(int result) {
+        worker.removeCallbacks(movieLifecyclePoll);
+        boolean wasPending = movieLifecyclePending;
+        movieLifecyclePending = result > 0;
+        if (movieLifecyclePending) {
+            worker.postDelayed(movieLifecyclePoll, MOVIE_LIFECYCLE_POLL_MS);
+        } else if (wasPending && !paused) {
+            requestPresentation(renderSurface);
+            scheduleFrame();
+        }
+    }
+
+    private final Runnable movieLifecyclePoll = () -> {
+        if (session == 0 || !isCurrent(sessionGeneration)) return;
+        int result = nativeInput(session, INPUT_POLL_MOVIE_LIFECYCLE, 0, 0);
+        if (result < 0) {
+            stopWithError("影片暂停或恢复失败", new IOException(nativeErrorText()));
+            return;
+        }
+        updateMovieLifecyclePoll(result);
+    };
 
     private void hostReceiptDelivered() {
         if (pendingHostReceipts > 0) pendingHostReceipts--;
@@ -1117,7 +1151,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     }
 
     private void requestPresentation(RenderSurface target) {
-        if (presenting || session == 0 || !running || paused || target == null || latestFrame == 0
+        if (presenting || session == 0 || !running || paused || movieLifecyclePending || target == null || latestFrame == 0
             || (presentationObscured && movieFrame == 0)
             || !isCurrent(sessionGeneration) || (postedFrame == latestFrame && presentedSurface == target)) return;
         long generation = sessionGeneration;
@@ -1286,7 +1320,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
             hostReceiptBackoff = false;
             RenderSurface target = renderSurface;
             final long generation = sessionGeneration;
-            if (!running || paused || target == null || !isCurrent(generation) || session == 0) return;
+            if (!running || paused || movieLifecyclePending || target == null || !isCurrent(generation) || session == 0) return;
             long workStarted = frameWorkHint == null ? 0 : System.nanoTime();
             try {
                 requestPresentation(target);
@@ -3402,9 +3436,13 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                 stopWithError("恢复声音失败", new IOException(nativeErrorText()));
                 return;
             }
-            if (session != 0 && nativeInput(session, 5, 1, 0) < 0) {
-                stopWithError("恢复游戏失败", new IOException(nativeErrorText()));
-                return;
+            if (session != 0) {
+                int result = nativeInput(session, 5, 1, 0);
+                if (result < 0) {
+                    stopWithError("恢复游戏失败", new IOException(nativeErrorText()));
+                    return;
+                }
+                updateMovieLifecyclePoll(result);
             }
             nextFrame = SystemClock.uptimeMillis();
             if (session != 0 && nativeTickDelayNs(session, true) < 0) {
@@ -3439,8 +3477,13 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                     requestPresentation(renderSurface);
                 });
             });
-            if (session != 0 && nativeInput(session, 5, 0, 0) < 0) {
-                stopWithError("暂停游戏失败", new IOException(nativeErrorText()));
+            if (session != 0) {
+                int result = nativeInput(session, 5, 0, 0);
+                if (result < 0) {
+                    stopWithError("暂停游戏失败", new IOException(nativeErrorText()));
+                    return;
+                }
+                updateMovieLifecyclePoll(result);
             }
         });
         super.onPause();

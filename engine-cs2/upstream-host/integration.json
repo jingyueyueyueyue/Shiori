@@ -1,26 +1,26 @@
 {
   "status": "synced",
   "source": "D:\\MajiroWorkspace\\CatSystem2-emulator\\simulator",
-  "native_apk": "D:\\MajiroWorkspace\\CatSystem2-emulator\\archive\\2026-12\\20261211_091353_698382_android_integration\\cs2-player.apk",
-  "apk_sha256": "3da3324f55e9b5a864dcad957e2bd0ed2057ada18702aa7f02957257c987d0fc",
+  "native_apk": "D:\\MajiroWorkspace\\CatSystem2-emulator\\archive\\2026-12\\20261211_225354_330208_android_integration\\cs2-player.apk",
+  "apk_sha256": "86668726a35419596c368fb26342f4239e8e2e8f5bb976fb6c0a3a88015da9e3",
   "host_source_hashes": {
-    "android/app/src/main/java/org/catsystem2/player/HostWire.java": "d299ea8c211696b64b4dd81862b65e24c07df8045f118e8aecce68ddb85f6faa",
+    "android/app/src/main/java/org/catsystem2/player/HostWire.java": "f04d0275d2aa36ff256c4b90f6afc6f7abd1335d7ebd588879c9a31fffe414e4",
     "android/app/src/main/cpp/bridge.c": "b125fd6d1751ddb5c6ef9632e767bc889831e8fc7d1748abd5ffe37d7137f16d",
-    "android/app/src/main/cpp/cs2_android_ffi.h": "68b45847feb0f3c5287e3ed886d55acb501a75a9ee48aaabf7a1b369e8711f0d",
+    "android/app/src/main/cpp/cs2_android_ffi.h": "e5db59b3d6ca1e1e9fe741c6e208e81965b72187c189368b7efa0e9b26351941",
     "android/app/src/main/cpp/cs2_host_abi.h": "6581dced7d33aeadda7efb36bc105a77d28abde9ac72c363b9c61dd5af26042a",
-    "android/host_wire_schema.json": "ee3386517c73e825a0e75613577a802f9b78dfab0339487101b145e33d95b347",
+    "android/host_wire_schema.json": "88198a3bd178a5bb750c1959e4f3913e30c99d2e2b02b1a1b99ac000b01fe239",
     "android/app/src/main/java/org/catsystem2/player/AndroidTweetHost.java": "d6adbea5484f778b50b027ce422421694b5db94306e6eae1f162600c472085ac",
     "android/app/src/main/java/org/catsystem2/player/GameLibrary.java": "d3b2771b333f5704b029b98343824acfd1f5764bd0cef6174bcb519d95cc1125",
     "android/app/src/main/java/org/catsystem2/player/TweetActivity.java": "673c30cd15613e88b12acc6502a74d097580f60e63d00d358cd96f8c663d639d",
-    "android/app/src/main/java/org/catsystem2/player/PlayerEngineActivity.java": "6cfe1bddcfbceeb0471268a4865fbc4a3c1586ae8d67f0f8cef0a9e3908fa75a",
+    "android/app/src/main/java/org/catsystem2/player/PlayerEngineActivity.java": "f6a00a9f4ae22e62aeedcf33a721045704e6dbf4a5218dc30d0d86e6a1b77090",
     "android/app/src/main/kotlin/org/catsystem2/player/PlayerActivity.kt": "fb0172bce3bce70192c67c37c458d765edd313d966ba992c3f13a3f5c378d033"
   },
   "payload_sha256": {
     "lib/arm64-v8a/libavcodec.so": "1cbffe75de7cd2b143c64c52676e39040f3a6b72257b513385138fe1d6cec403",
     "lib/arm64-v8a/libavformat.so": "31ac32a2664ec02a085db8d36e94beee23ca5bc37664fdebf49a27eb26d65094",
     "lib/arm64-v8a/libavutil.so": "b1da0c467b45af27f70624f17993e470d894b7a99de8c2bdd006c8edbaeb945a",
-    "lib/arm64-v8a/libcs2_android.so": "9e37086d290763f2cfcc80730b0ab354fbd989e54bf3f0b6685e3583d44e35ba",
-    "lib/arm64-v8a/libcs2_android_bridge.so": "100cd579b50c77aa10b6fad6bd6c2e1b29d5333c62dee895e44905e36782eef8",
+    "lib/arm64-v8a/libcs2_android.so": "4d6a0d6caa1ac7a47e6de37d44dc70c70d2b76e0818ac70e94ad1cea8ec177d6",
+    "lib/arm64-v8a/libcs2_android_bridge.so": "dc8d5dadf13a3b8e43d34e154f5492edbcc86d26aeacc043eaf304a2249d4a7c",
     "lib/arm64-v8a/libcs2_media.so": "aadcf243d0a7fe1d1c5684517d9db225130362a275f9b772bd5e391aa004f723",
     "lib/arm64-v8a/libswresample.so": "d8f933d4303d10c26c1c61f9cb21354c0a1005dffa8f0c67af50807f68de61b2",
     "lib/arm64-v8a/libswscale.so": "eda08df9d592af7cb0d68a807b08ee0d4539a862664a320cb4f7e4b7959cccbe",
@@ -38,35 +38,24 @@
     "assets/third-party/wgpu-hal-LICENSE.MIT.txt": "dc0d97139e8205818c703741c7be7cb3b96888bd5917b8d6fc6133731e403c21"
   },
   "integrated_host_sha256": {
-    "java/org/catsystem2/player/HostWire.java": "d299ea8c211696b64b4dd81862b65e24c07df8045f118e8aecce68ddb85f6faa",
+    "java/org/catsystem2/player/HostWire.java": "f04d0275d2aa36ff256c4b90f6afc6f7abd1335d7ebd588879c9a31fffe414e4",
     "cpp/bridge.c": "b125fd6d1751ddb5c6ef9632e767bc889831e8fc7d1748abd5ffe37d7137f16d",
-    "cpp/cs2_android_ffi.h": "68b45847feb0f3c5287e3ed886d55acb501a75a9ee48aaabf7a1b369e8711f0d",
+    "cpp/cs2_android_ffi.h": "e5db59b3d6ca1e1e9fe741c6e208e81965b72187c189368b7efa0e9b26351941",
     "cpp/cs2_host_abi.h": "6581dced7d33aeadda7efb36bc105a77d28abde9ac72c363b9c61dd5af26042a",
-    "cpp/host_wire_schema.json": "ee3386517c73e825a0e75613577a802f9b78dfab0339487101b145e33d95b347",
+    "cpp/host_wire_schema.json": "88198a3bd178a5bb750c1959e4f3913e30c99d2e2b02b1a1b99ac000b01fe239",
     "java/org/catsystem2/player/AndroidTweetHost.java": "d6adbea5484f778b50b027ce422421694b5db94306e6eae1f162600c472085ac",
     "java/org/catsystem2/player/GameLibrary.java": "d3b2771b333f5704b029b98343824acfd1f5764bd0cef6174bcb519d95cc1125",
     "java/org/catsystem2/player/TweetActivity.java": "673c30cd15613e88b12acc6502a74d097580f60e63d00d358cd96f8c663d639d",
-    "java/org/catsystem2/player/PlayerEngineActivity.java": "edde57f38e32531048db195fa8ab8e5ac08a31295d92aa6c40aefd4288501c19",
+    "java/org/catsystem2/player/PlayerEngineActivity.java": "c6f166d79dcc475068eba0523d94dcbed685747949b2dc13ac687be7b45050be",
     "kotlin/org/catsystem2/player/PlayerActivity.kt": "b133482ad0df38ec02048cd93357475bb933cab979a829dfd2dbf24caf0d2d73"
   },
   "changed": [
     "java/org/catsystem2/player/HostWire.java",
-    "cpp/bridge.c",
     "cpp/cs2_android_ffi.h",
-    "cpp/cs2_host_abi.h",
     "cpp/host_wire_schema.json",
-    "java/org/catsystem2/player/AndroidTweetHost.java",
-    "java/org/catsystem2/player/GameLibrary.java",
     "java/org/catsystem2/player/PlayerEngineActivity.java",
-    "kotlin/org/catsystem2/player/PlayerActivity.kt",
-    "jniLibs/arm64-v8a/libavcodec.so",
-    "jniLibs/arm64-v8a/libavformat.so",
-    "jniLibs/arm64-v8a/libavutil.so",
     "jniLibs/arm64-v8a/libcs2_android.so",
-    "jniLibs/arm64-v8a/libcs2_android_bridge.so",
-    "jniLibs/arm64-v8a/libswresample.so",
-    "jniLibs/arm64-v8a/libswscale.so",
-    "assets/third-party/ffmpeg/build-plan.json"
+    "jniLibs/arm64-v8a/libcs2_android_bridge.so"
   ],
   "libraries": [
     {
@@ -83,7 +72,7 @@
     },
     {
       "name": "libcs2_android.so",
-      "bytes": 26202760
+      "bytes": 26231224
     },
     {
       "name": "libcs2_android_bridge.so",
@@ -104,11 +93,11 @@
   ],
   "external_launch_and_shared_hud_preserved": true,
   "native_payload_direct_byte_equal": true,
-  "evidence": "D:\\MajiroWorkspace\\archive\\2026-12\\20261211_093908_shiori_cs2_sync",
+  "evidence": "D:\\MajiroWorkspace\\archive\\2026-12\\20261211_231536_shiori_cs2_sync",
   "build_provenance": {
-    "source_sha256": "b61345121da2f4a7dde42c8b9a79fc6fbf91bb1f3e737e45e9946a5109a591f5",
-    "source_commit": "c7ab1c9ce757a36e035d1533e10570c252595065",
-    "build_receipt": "D:\\MajiroWorkspace\\CatSystem2-emulator\\archive\\2026-12\\20261211_091353_698382_android_integration\\build.json",
+    "source_sha256": "3fa070066183450d0ee633503a948512bec93eb3fea53e74aad1fc5f394d8da2",
+    "source_commit": "28431746f466c052017aae19b16d409168da9922",
+    "build_receipt": "D:\\MajiroWorkspace\\CatSystem2-emulator\\archive\\2026-12\\20261211_225354_330208_android_integration\\build.json",
     "source_consistent": true
   }
 }
