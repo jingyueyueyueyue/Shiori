@@ -22,6 +22,11 @@ HOST_FILES = {
     'cpp/cs2_android_ffi.h': 'android/app/src/main/cpp/cs2_android_ffi.h',
     'cpp/cs2_host_abi.h': 'android/app/src/main/cpp/cs2_host_abi.h',
     'cpp/host_wire_schema.json': 'android/host_wire_schema.json',
+    # Upstream-owned host files that Shiori keeps byte-identical. The JNI
+    # surface of libcs2_android_bridge.so spans these callers as well.
+    'java/org/catsystem2/player/AndroidTweetHost.java': 'android/app/src/main/java/org/catsystem2/player/AndroidTweetHost.java',
+    'java/org/catsystem2/player/GameLibrary.java': 'android/app/src/main/java/org/catsystem2/player/GameLibrary.java',
+    'java/org/catsystem2/player/TweetActivity.java': 'android/app/src/main/java/org/catsystem2/player/TweetActivity.java',
 }
 JAVA_ACTIVITY = 'java/org/catsystem2/player/PlayerEngineActivity.java'
 KOTLIN_ACTIVITY = 'kotlin/org/catsystem2/player/PlayerActivity.kt'

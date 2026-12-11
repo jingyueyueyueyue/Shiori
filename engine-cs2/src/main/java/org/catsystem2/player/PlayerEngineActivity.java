@@ -11,6 +11,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.res.Configuration;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentProvider;
@@ -23,6 +24,8 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -54,6 +57,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.text.InputFilter;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -83,6 +87,7 @@ import java.nio.file.Files;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -98,6 +103,49 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     public static final String EXTRA_ISOLATED = "extra_isolated";
     public static final String EXTRA_HUD_ENABLED = "extra_hud_enabled";
 
+    /**
+     * Shared geometry for the in-game control rail.
+     *
+     * These values mirror the Majiro drawer constants in {@code Ui.java} so
+     * the right-click entry has the same height, corners and label handling in
+     * both engines, and so a long label cannot stretch a row on a narrow
+     * screen.
+     */
+    private static final int ACTION_ROW_RADIUS_DP = 14;
+    private static final int ACTION_ROW_MIN_HEIGHT_DP = 52;
+    private static final int ACTION_ROW_PADDING_H_DP = 18;
+    private static final int ACTION_ROW_PADDING_V_DP = 12;
+    private static final int ACTION_ROW_GAP_DP = 8;
+    private static final float ACTION_ROW_TEXT_SIZE_SP = 15f;
+    private static final int ACTION_ACCENT = 0xff9cddbd;
+    private static final int ACTION_ACCENT_INK = 0xff172522;
+    private static final int ACTION_ACCENT_RIPPLE = 0x55172522;
+    private static final int ACTION_PLAIN_FILL = 0xff223033;
+    private static final int ACTION_PLAIN_STROKE = 0x33eaf3ee;
+    private static final int ACTION_PLAIN_INK = 0xffeaf3ee;
+    private static final int ACTION_PLAIN_RIPPLE = 0x40eaf3ee;
+    /** Keeps a strip of dimmed backdrop visible so tap-outside still dismisses. */
+    private static final float RAIL_MAX_WIDTH_FRACTION = 0.86f;
+
+    /**
+     * Shared geometry for the in-game entry button.
+     *
+     * These mirror the Majiro constants in {@code Ui.java}: same 48dp touch
+     * target, same fully rounded silhouette, same hairline and shadow. The two
+     * engines expose one button each on the right edge, so they must not drift
+     * apart.
+     */
+    private static final int ENTRY_SIZE_DP = 48;
+    private static final int ENTRY_RADIUS_DP = 24;
+    private static final int ENTRY_ICON_SIZE_SP = 20;
+    private static final int ENTRY_ELEVATION_DP = 6;
+    private static final int ENTRY_MARGIN_DP = 8;
+    private static final int ENTRY_STROKE_DP = 1;
+    /** Rail slide duration; short enough to feel immediate, long enough to read. */
+    private static final long RAIL_ANIM_MS = 220L;
+    /** Dimmed backdrop fades a little faster than the rail travels. */
+    private static final long RAIL_SCRIM_MS = 160L;
+
     private static final int SELECT_GAME = 1;
     private static final int EXPORT_DIAGNOSTICS = 2;
     private static final long DIAGNOSTIC_INTERVAL_MS = 5000;
@@ -109,6 +157,26 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     private static final int FRAME_MOVIE = 5;
     private static final int GAME_MENU_EFFECT_SETTINGS = 40027;
     private static final int GAME_MENU_MESSAGE_LIST = 40047;
+    // Keep the scalar fields and payload slots in sync with bridge.c.
+    private static final int HOST_POINTER = 0;
+    private static final int HOST_POINTER_X = 1;
+    private static final int HOST_POINTER_Y = 2;
+    private static final int HOST_CURSOR = 3;
+    private static final int HOST_POLICY = 4;
+    private static final int HOST_WINDOW = 5;
+    private static final int HOST_OPEN_COUNT = 6;
+    private static final int HOST_DIALOG_COUNT = 7;
+    private static final int HOST_CLIPBOARD_COUNT = 8;
+    private static final int HOST_LISTS = 0;
+    private static final int HOST_TOOLS = 1;
+    private static final int HOST_ENTRY = 2;
+    private static final int HOST_CURSOR_IMAGE = 3;
+    private static final int HOST_CAPTION = 4;
+    private static final int HOST_WINDOW_UI = 5;
+    private static final int HOST_QUEUE_LIMIT = 64;
+    private static final int HOST_OPEN = HOST_WINDOW_UI + 1;
+    private static final int HOST_DIALOG = HOST_OPEN + HOST_QUEUE_LIMIT;
+    private static final int HOST_CLIPBOARD = HOST_DIALOG + HOST_QUEUE_LIMIT;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final AtomicBoolean importing = new AtomicBoolean(false);
     private final AtomicBoolean hudSamplePending = new AtomicBoolean(false);
@@ -133,6 +201,9 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     private Button exitGame;
     private Button keyboard;
     private FrameLayout playbackControls;
+    /** Rail panel and dimmed backdrop while the rail is on screen. */
+    private View playbackRail;
+    private View playbackScrim;
     private long heldCtrlSession;
     private boolean exportingDiagnostics;
     private boolean debugDiagnostics;
@@ -150,6 +221,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     private AlertDialog exitDialog;
     private volatile long playGeneration;
     private volatile boolean paused = true;
+    private volatile boolean presentationObscured;
     private volatile RenderSurface renderSurface;
     private volatile boolean destroyed;
     private volatile boolean audioFocusGranted;
@@ -168,7 +240,8 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     private String generalCamouflageTitle;
     private CharSequence generalNormalTitle;
     private boolean generalStopped;
-    private Button gameMenuButton;
+    /** Entry button on the right edge; a TextView so it takes the shared shape. */
+    private TextView gameMenuButton;
     private AlertDialog effectSettingsDialog;
     private AlertDialog menuConfirmationDialog;
     private AlertDialog textEntryDialog;
@@ -179,12 +252,14 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     private final HashMap<Long, AlertDialog> hostDialogs = new HashMap<>();
     private final ArrayList<AlertDialog> directoryDialogs = new ArrayList<>();
     // The following fields are only accessed on playerThread.
-    private long session;
+    private volatile long session;
     private long sessionGeneration;
     private long activeInputConnectionId;
     private boolean running;
     private boolean frameScheduled;
     private long nextFrame;
+    private int pendingHostReceipts;
+    private boolean hostReceiptBackoff;
     private FrameWorkHint frameWorkHint;
     private long tickWorkNs;
     private boolean presenting;
@@ -193,7 +268,8 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     private long movieFrame;
     private RenderSurface presentedSurface;
     private int frameWidth, frameHeight;
-    private final int[] pointerOutput = new int[2];
+    private final int[] hostEventValues = new int[HOST_CLIPBOARD_COUNT + 1];
+    private final Object[] hostEventPayloads = new Object[HOST_CLIPBOARD + HOST_QUEUE_LIMIT];
     // Only the one outstanding presentation may write this receipt.
     private final long[] presentationReceipt = new long[7];
     // Accessed only by the presentation looper.
@@ -236,9 +312,17 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     protected abstract void onGameTickCompleted();
     protected abstract void onGameFrameSubmitted();
 
+    private volatile boolean nativeBridgeReady;
+    private volatile boolean collectGameHud;
+
     protected final void setGameHudCollection(boolean enabled) {
-        if (worker != null) worker.post(() -> nativeSetHudEnabled(enabled));
-        if (presenter != null) presenter.post(() -> nativeSetDisplayStatsEnabled(enabled));
+        collectGameHud = enabled;
+        if (worker != null) worker.post(() -> {
+            if (nativeBridgeReady) nativeSetHudEnabled(collectGameHud);
+        });
+        if (presenter != null) presenter.post(() -> {
+            if (nativeBridgeReady) nativeSetDisplayStatsEnabled(collectGameHud);
+        });
     }
 
     protected final boolean hasGameMonitorSurface() {
@@ -273,6 +357,12 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     private void setLibraryVisible(boolean visible) {
         if (visible) releaseHeldCtrl();
         panel.setVisibility(visible ? View.VISIBLE : View.GONE);
+        // The startup panel remains until the opening frame has been presented.
+        boolean wasObscured = presentationObscured;
+        presentationObscured = visible && gameReady;
+        if (wasObscured && !presentationObscured) {
+            worker.post(() -> requestPresentation(renderSurface));
+        }
         applyGameSystemBars();
         onGameViewVisibilityChanged(!visible);
     }
@@ -446,6 +536,10 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         long refresh = ++libraryRefreshGeneration;
         new Thread(() -> {
             ArrayList<GameLibrary.Entry> games = library.entries();
+            ui.post(() -> {
+                if (!destroyed && !importing.get() && refresh == libraryRefreshGeneration
+                        && gameShelf.getAdapter() == null) renderLibrary(games, new HashMap<>());
+            });
             HashMap<String, GameLibrary.DirectoryStatus> unavailable = new HashMap<>();
             for (GameLibrary.Entry game : games) {
                 if (destroyed) return;
@@ -860,6 +954,8 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         endFrameWorkHint();
         worker.removeCallbacks(frame);
         frameScheduled = false;
+        pendingHostReceipts = 0;
+        hostReceiptBackoff = false;
         latestFrame = postedFrame = movieFrame = 0;
         presentedSurface = null;
         long closing = session;
@@ -908,6 +1004,12 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                 ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
                 ActivityManager manager = getSystemService(ActivityManager.class);
                 if (manager != null) manager.getMemoryInfo(memory);
+                if (!nativeBridgeReady) {
+                    PlayerActivity.ensureNativeBridge();
+                    nativeBridgeReady = true;
+                    nativeSetHudEnabled(collectGameHud);
+                    presenter.post(() -> nativeSetDisplayStatsEnabled(collectGameHud));
+                }
                 session = nativeOpen(game.getAbsolutePath().getBytes(StandardCharsets.UTF_8),
                     saves.getAbsolutePath().getBytes(StandardCharsets.UTF_8), language, memory.lowMemory ? 0 : memory.availMem);
                 if (session == 0) {
@@ -974,6 +1076,16 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         worker.postAtTime(frame, Math.max(SystemClock.uptimeMillis(), nextFrame));
     }
 
+    private void hostReceiptDelivered() {
+        if (pendingHostReceipts > 0) pendingHostReceipts--;
+        if (!hostReceiptBackoff) return;
+        hostReceiptBackoff = false;
+        worker.removeCallbacks(frame);
+        frameScheduled = false;
+        nextFrame = SystemClock.uptimeMillis();
+        if (movieFrame == 0) scheduleFrame();
+    }
+
     private void startFrameWorkHint() {
         if (Build.VERSION.SDK_INT < 31 || paused || frameWorkHint != null) return;
         try {
@@ -1006,6 +1118,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
 
     private void requestPresentation(RenderSurface target) {
         if (presenting || session == 0 || !running || paused || target == null || latestFrame == 0
+            || (presentationObscured && movieFrame == 0)
             || !isCurrent(sessionGeneration) || (postedFrame == latestFrame && presentedSurface == target)) return;
         long generation = sessionGeneration;
         long handle = session;
@@ -1161,9 +1274,16 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         });
     }
 
+    private Object takeHostEventPayload(int slot) {
+        Object payload = hostEventPayloads[slot];
+        hostEventPayloads[slot] = null;
+        return payload;
+    }
+
     private final Runnable frame = new Runnable() {
         @Override public void run() {
             frameScheduled = false;
+            hostReceiptBackoff = false;
             RenderSurface target = renderSurface;
             final long generation = sessionGeneration;
             if (!running || paused || target == null || !isCurrent(generation) || session == 0) return;
@@ -1201,21 +1321,24 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                         + " native_heap_bytes=" + android.os.Debug.getNativeHeapAllocatedSize()
                         + "\n" + new String(snapshot, StandardCharsets.UTF_8));
                 }
-                byte[] lists = nativeMessageLists(session);
+                final int previousPolicy = generalWindowPolicy;
+                if (nativePollHostEvents(session, previousPolicy, hostEventValues, hostEventPayloads) < 0) {
+                    throw new IOException(nativeErrorText());
+                }
+                byte[] lists = (byte[]) takeHostEventPayload(HOST_LISTS);
                 if (lists != null) {
                     final long listSession = session;
                     final ArrayList<MessageListData> views = decodeMessageLists(lists);
                     ui.post(() -> applyMessageLists(listSession, views));
                 }
-                byte[] sceneTools = nativeSceneTools(session);
+                byte[] sceneTools = (byte[]) takeHostEventPayload(HOST_TOOLS);
                 if (sceneTools != null) {
                     final long toolSession = session;
                     final ArrayList<MessageListData> views = decodeSceneTools(sceneTools);
                     ui.post(() -> applyInspectorViews(toolSession, views, sceneInspectors));
                 }
-                for (int request = 0; request < 64; request++) {
-                    byte[] pending = nativeSystemOpen(session);
-                    if (pending == null) break;
+                for (int request = 0; request < hostEventValues[HOST_OPEN_COUNT]; request++) {
+                    byte[] pending = (byte[]) takeHostEventPayload(HOST_OPEN + request);
                     final long openSession = session;
                     final ByteBuffer data = ByteBuffer.wrap(pending).order(ByteOrder.LITTLE_ENDIAN);
                     if (data.remaining() < 8) throw new IOException("外部打开请求被截断");
@@ -1223,20 +1346,21 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                     final String openTarget = messageString(data), parameters = messageString(data);
                     final String directory = messageString(data), gameRoot = messageString(data);
                     if (data.hasRemaining()) throw new IOException("外部打开请求包含多余数据");
+                    pendingHostReceipts++;
                     ui.post(() -> openExternal(openSession, requestId, openTarget, parameters, directory, gameRoot));
                 }
-                for (int request = 0; request < 64; request++) {
-                    byte[] pending = nativeDialog(session);
-                    if (pending == null) break;
+                for (int request = 0; request < hostEventValues[HOST_DIALOG_COUNT]; request++) {
+                    byte[] pending = (byte[]) takeHostEventPayload(HOST_DIALOG + request);
                     final long dialogSession = session;
                     final ByteBuffer data = ByteBuffer.wrap(pending).order(ByteOrder.LITTLE_ENDIAN);
                     if (data.remaining() < 8) throw new IOException("对话框请求被截断");
                     final long requestId = data.getLong();
                     final String title = messageString(data), text = messageString(data);
                     if (data.hasRemaining()) throw new IOException("对话框请求包含多余数据");
+                    pendingHostReceipts++;
                     ui.post(() -> showHostDialog(dialogSession, requestId, title, text));
                 }
-                final byte[] entry = nativeTextEntry(session);
+                final byte[] entry = (byte[]) takeHostEventPayload(HOST_ENTRY);
                 if (entry != null) {
                     final long entrySession = session;
                     final ByteBuffer data = ByteBuffer.wrap(entry).order(ByteOrder.LITTLE_ENDIAN);
@@ -1246,16 +1370,14 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                     final boolean allowCancel = HostWire.bool(data);
                     final String title = messageString(data), initial = messageString(data);
                     if (data.hasRemaining() || limit < 1 || limit > 1023) throw new IOException("Invalid text entry");
+                    pendingHostReceipts++;
                     ui.post(() -> showTextEntry(entrySession, request, title, initial, limit, allowCancel));
                 }
-                int pointer = nativePointer(session, pointerOutput);
-                if (pointer < 0) throw new IOException(nativeErrorText());
-                if (pointer == 1) {
-                    final int x = pointerOutput[0], y = pointerOutput[1];
+                if (hostEventValues[HOST_POINTER] == 1) {
+                    final int x = hostEventValues[HOST_POINTER_X], y = hostEventValues[HOST_POINTER_Y];
                     ui.post(() -> { if (isCurrent(generation)) gamePointer.move(x, y); });
                 }
-                int cursor = nativeCursorVisibility(session);
-                if (cursor < 0) throw new IOException(nativeErrorText());
+                int cursor = hostEventValues[HOST_CURSOR];
                 if (cursor != 0) {
                     final boolean visible = cursor == 2;
                     final long cursorSession = session;
@@ -1265,7 +1387,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                         }
                     });
                 }
-                final byte[] cursorImage = nativeCursorImage(session);
+                final byte[] cursorImage = (byte[]) takeHostEventPayload(HOST_CURSOR_IMAGE);
                 if (cursorImage != null) {
                     final long cursorSession = session;
                     final ByteBuffer image = ByteBuffer.wrap(cursorImage).order(ByteOrder.LITTLE_ENDIAN);
@@ -1292,31 +1414,26 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                         });
                     }
                 }
-                int generalPolicy = nativeGeneralWindowPolicy(session);
-                if (generalPolicy < 0) throw new IOException(nativeErrorText());
+                int generalPolicy = hostEventValues[HOST_POLICY];
                 final long generalSession = session;
-                if (generalPolicy != generalWindowPolicy) {
+                if (generalPolicy != previousPolicy) {
                     final int policy = generalPolicy;
-                    final byte[] caption = (policy & 2) != 0 ? nativeGeneralWindowCaption(session) : null;
-                    if ((policy & 2) != 0 && caption == null) throw new IOException(nativeErrorText());
+                    final byte[] caption = (byte[]) takeHostEventPayload(HOST_CAPTION);
                     ui.post(() -> applyGeneralWindowPolicy(generalSession, policy, caption));
                 }
-                int windowRequest = nativeWindowRequest(session);
-                if (windowRequest < 0) throw new IOException(nativeErrorText());
+                int windowRequest = hostEventValues[HOST_WINDOW];
                 if (windowRequest != 0) {
                     final long windowSession = session;
                     final int command = windowRequest;
                     if (command >= 3 && command <= 7) {
-                        final byte[] payload = nativeWindowUi(windowSession);
-                        if (payload == null) throw new IOException(nativeErrorText());
+                        final byte[] payload = (byte[]) takeHostEventPayload(HOST_WINDOW_UI);
                         ui.post(() -> applyHostWindowUi(windowSession, command, payload));
                     } else {
                         ui.post(() -> applyHostWindowRequest(windowSession, command));
                     }
                 }
-                for (int request = 0; request < 64; request++) {
-                    char[] clipboard = nativeClipboard(session);
-                    if (clipboard == null) break;
+                for (int request = 0; request < hostEventValues[HOST_CLIPBOARD_COUNT]; request++) {
+                    char[] clipboard = (char[]) takeHostEventPayload(HOST_CLIPBOARD + request);
                     String text = new String(clipboard);
                     ui.post(() -> {
                         if (isCurrent(generation)) {
@@ -1358,6 +1475,10 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                     // same tick. Pending dependencies keep their poll delay.
                     int delay = nativeRetryDelay(session);
                     if (delay < 0) throw new IOException(nativeErrorText());
+                    if (delay > 0 && pendingHostReceipts > 0) {
+                        delay = Math.max(delay, 16);
+                        hostReceiptBackoff = true;
+                    }
                     nextFrame = SystemClock.uptimeMillis() + delay;
                 }
                 if (workStarted != 0) {
@@ -1368,7 +1489,10 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                     }
                 }
                 if (movieFrame == 0) scheduleFrame();
-            } catch (Exception error) { stopWithError("游戏运行中断", error); }
+            } catch (Exception error) {
+                Arrays.fill(hostEventPayloads, null);
+                stopWithError("游戏运行中断", error);
+            }
         }
     };
 
@@ -2078,9 +2202,23 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                 ArrayList<GameMenuItem> items = readGameMenu(data, 0, new int[]{0});
                 if (data.hasRemaining()) throw new IOException("Menu payload has trailing bytes");
                 if (gameMenuButton == null) {
-                    gameMenuButton = new Button(this);
+                    // Built from the same numbers as the Majiro entry button so
+                    // both engines show an identical control on the right edge.
+                    gameMenuButton = new TextView(this);
                     gameMenuButton.setText("\u22ee");
-                    FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(56, 56, Gravity.TOP | Gravity.END);
+                    gameMenuButton.setTextSize(ENTRY_ICON_SIZE_SP);
+                    gameMenuButton.setTextColor(ACTION_ACCENT_INK);
+                    gameMenuButton.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                    gameMenuButton.setGravity(Gravity.CENTER);
+                    gameMenuButton.setIncludeFontPadding(false);
+                    gameMenuButton.setBackground(entryButtonBackground());
+                    gameMenuButton.setElevation(dp(ENTRY_ELEVATION_DP));
+                    gameMenuButton.setContentDescription("原版游戏菜单");
+                    gameMenuButton.setFocusable(true);
+                    FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(
+                        dp(ENTRY_SIZE_DP), dp(ENTRY_SIZE_DP), Gravity.TOP | Gravity.END);
+                    layout.setMargins(dp(ENTRY_MARGIN_DP), dp(ENTRY_MARGIN_DP),
+                        dp(ENTRY_MARGIN_DP), dp(ENTRY_MARGIN_DP));
                     root.addView(gameMenuButton, root.indexOfChild(panel), layout);
                 }
                 gameMenuRequest = request;
@@ -2263,6 +2401,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
             if (nativeSystemOpenResult(handle, request, result) < 0) {
                 reportOptionalHostFailure(handle, "外部打开结果提交失败", nativeErrorText());
             }
+            hostReceiptDelivered();
         });
     }
 
@@ -2327,6 +2466,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
             if (nativeDialogResult(handle, request, shown ? 1 : 0) < 0) {
                 reportOptionalHostFailure(handle, "对话框结果提交失败", nativeErrorText());
             }
+            hostReceiptDelivered();
         });
     }
 
@@ -2346,10 +2486,13 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
 
     private void finishTextEntry(long handle, long request, byte[] value) {
         worker.post(() -> {
-            if (session != handle || nativeTextEntryResult(handle, request, value) >= 0) return;
-            String detail = nativeErrorText();
-            if (value != null) nativeTextEntryResult(handle, request, null);
-            reportOptionalHostFailure(handle, "文字输入结果提交失败", detail);
+            if (session != handle) return;
+            if (nativeTextEntryResult(handle, request, value) < 0) {
+                String detail = nativeErrorText();
+                if (value != null) nativeTextEntryResult(handle, request, null);
+                reportOptionalHostFailure(handle, "文字输入结果提交失败", detail);
+            }
+            hostReceiptDelivered();
         });
     }
 
@@ -2736,11 +2879,15 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         rail.setClickable(true);
         if (Build.VERSION.SDK_INT >= 28) rail.setAccessibilityPaneTitle("游戏控制");
         int availableWidth = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
-        overlay.addView(rail, new FrameLayout.LayoutParams(Math.max(1, Math.min(dp(300), availableWidth)),
+        int railWidth = Math.max(1, Math.min(dp(300), Math.round(availableWidth * RAIL_MAX_WIDTH_FRACTION)));
+        overlay.addView(rail, new FrameLayout.LayoutParams(railWidth,
             FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END));
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.VERTICAL);
-        actions.setPadding(dp(16), dp(12), dp(16), dp(12));
+        // The gutter shrinks with the rail so labels keep a usable width on
+        // narrow screens, matching the Majiro drawer's adaptive padding.
+        int sidePadding = Math.max(dp(12), Math.min(dp(20), railWidth / 20));
+        actions.setPadding(sidePadding, dp(12), sidePadding, dp(16));
         rail.addView(actions);
 
         TextView heading = libraryText("游戏控制", 22, 0xffeaf3ee);
@@ -2750,8 +2897,6 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         actions.addView(heading);
 
         Button resume = addPlaybackAction(actions, "继续游戏", () -> {});
-        resume.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff9cddbd));
-        resume.setTextColor(0xff172522);
         addPlaybackAction(actions, gameFullscreen ? "退出全屏" : "沉浸全屏",
             () -> requestGameFullscreen(handle, !gameFullscreen));
         if (!gameFullscreen) {
@@ -2765,7 +2910,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
             addPlaybackMenuAction(actions, handle, "游戏内设置", GAME_MENU_EFFECT_SETTINGS);
             addPlaybackMenuAction(actions, handle, "消息列表", GAME_MENU_MESSAGE_LIST);
         }
-        addPlaybackAction(actions, "游戏内返回（右键）", () -> tapGameInput(handle, 1, 2, 1));
+        addPlaybackAction(actions, "游戏内返回（右键）", () -> tapGameInput(handle, 1, 2, 1), true);
         addPlaybackAction(actions, "取消 / 返回（Esc）", () -> tapGameInput(handle, 3, 4, 27));
         addPlaybackAction(actions, "确认（Enter）", () -> tapGameInput(handle, 3, 4, 13));
         addPlaybackAction(actions, heldCtrlSession == handle ? "松开 Ctrl" : "长按 Ctrl", () -> {
@@ -2791,7 +2936,20 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         addPlaybackAction(actions, "退出当前游戏", this::confirmExit);
 
         playbackControls = overlay;
+        playbackRail = rail;
+        playbackScrim = overlay;
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        // Width is only known after the first layout pass, so start the slide
+        // once the rail has been measured.
+        rail.post(() -> {
+            if (playbackControls != overlay) return;
+            int width = rail.getWidth() > 0 ? rail.getWidth() : rail.getMeasuredWidth();
+            rail.setTranslationX(width);
+            rail.animate().translationX(0).setDuration(RAIL_ANIM_MS)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            overlay.setAlpha(0f);
+            overlay.animate().alpha(1f).setDuration(RAIL_SCRIM_MS).start();
+        });
         resume.setFocusableInTouchMode(true);
         resume.requestFocus();
     }
@@ -2820,25 +2978,108 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     }
 
     private Button addPlaybackAction(LinearLayout actions, String label, Runnable action) {
+        return addPlaybackAction(actions, label, action, false);
+    }
+
+    /**
+     * Adds one row to the in-game control rail.
+     *
+     * Every row shares the same geometry as the Majiro drawer (14dp corners,
+     * 52dp minimum height, 18dp side padding, start-aligned two-line label),
+     * so the right-click entry looks and behaves identically in both engines.
+     * The emphasized variant is the accent-filled right-click row; the plain
+     * variant keeps a hairline outline so only one row in the rail is filled.
+     */
+    private Button addPlaybackAction(LinearLayout actions, String label, Runnable action, boolean emphasized) {
         Button button = new Button(this);
         button.setText(label);
         button.setAllCaps(false);
         button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        button.setMinimumHeight(dp(48));
+        button.setMinimumHeight(dp(ACTION_ROW_MIN_HEIGHT_DP));
+        button.setMinimumWidth(dp(ACTION_ROW_MIN_HEIGHT_DP));
+        button.setPadding(dp(ACTION_ROW_PADDING_H_DP), dp(ACTION_ROW_PADDING_V_DP),
+            dp(ACTION_ROW_PADDING_H_DP), dp(ACTION_ROW_PADDING_V_DP));
+        button.setMaxLines(2);
+        button.setEllipsize(TextUtils.TruncateAt.END);
+        button.setTextSize(ACTION_ROW_TEXT_SIZE_SP);
+        button.setBackground(playbackActionBackground(emphasized));
+        button.setTextColor(emphasized ? ACTION_ACCENT_INK : ACTION_PLAIN_INK);
         button.setOnClickListener(view -> {
             if (playbackControls == null) return;
             hidePlaybackControls();
             action.run();
         });
-        actions.addView(button, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(ACTION_ROW_GAP_DP);
+        actions.addView(button, params);
         return button;
+    }
+
+    /**
+     * Ripple background for a rail row.
+     *
+     * The emphasized row uses a stronger ripple because the rail closes the
+     * instant the row is tapped, so the press has to read before the panel
+     * disappears.
+     */
+    private RippleDrawable playbackActionBackground(boolean emphasized) {
+        GradientDrawable content = new GradientDrawable();
+        content.setCornerRadius(dp(ACTION_ROW_RADIUS_DP));
+        if (emphasized) {
+            content.setColor(ACTION_ACCENT);
+        } else {
+            content.setColor(ACTION_PLAIN_FILL);
+            content.setStroke(dp(1), ACTION_PLAIN_STROKE);
+        }
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(dp(ACTION_ROW_RADIUS_DP));
+        mask.setColor(0xffffffff);
+        return new RippleDrawable(
+            ColorStateList.valueOf(emphasized ? ACTION_ACCENT_RIPPLE : ACTION_PLAIN_RIPPLE), content, mask);
     }
 
     private void hidePlaybackControls() {
         if (playbackControls == null) return;
-        root.removeView(playbackControls);
+        // Slide the rail back out before detaching it, so closing mirrors the
+        // opening motion instead of the panel disappearing mid-travel. The
+        // reference is cleared up front so input is restored immediately and a
+        // second close during the animation is a no-op.
+        final FrameLayout overlay = playbackControls;
         playbackControls = null;
-        restorePlaybackFocus();
+        final View rail = playbackRail;
+        final View scrim = playbackScrim;
+        playbackRail = null;
+        playbackScrim = null;
+        if (rail == null || scrim == null) {
+            root.removeView(overlay);
+            restorePlaybackFocus();
+            return;
+        }
+        int width = rail.getWidth() > 0 ? rail.getWidth() : rail.getMeasuredWidth();
+        rail.animate().translationX(width).setDuration(RAIL_ANIM_MS)
+            .setInterpolator(new android.view.animation.AccelerateInterpolator())
+            .withEndAction(() -> {
+                root.removeView(overlay);
+                restorePlaybackFocus();
+            }).start();
+        scrim.animate().alpha(0f).setDuration(RAIL_SCRIM_MS).start();
+    }
+
+    /**
+     * Background for the entry button.
+     *
+     * The stroke and shadow separate the button from a bright game frame, and
+     * the stronger ripple keeps the tap readable.
+     */
+    private RippleDrawable entryButtonBackground() {
+        GradientDrawable content = new GradientDrawable();
+        content.setCornerRadius(dp(ENTRY_RADIUS_DP));
+        content.setColor(ACTION_ACCENT);
+        content.setStroke(dp(ENTRY_STROKE_DP), 0x48172522);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(dp(ENTRY_RADIUS_DP));
+        mask.setColor(0xffffffff);
+        return new RippleDrawable(ColorStateList.valueOf(0x55172522), content, mask);
     }
 
     private void resumeFromLibrary() {
@@ -3108,6 +3349,12 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         }
     }
 
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        resizeSurface();
+    }
+
     private void resizeSurface() {
         if (root == null || logicalWidth <= 0 || logicalHeight <= 0) return;
         int width = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
@@ -3198,6 +3445,28 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         });
         super.onPause();
     }
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            trimGameMemory(level == TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_BACKGROUND);
+        }
+    }
+
+    @Override public void onLowMemory() {
+        super.onLowMemory();
+        trimGameMemory(true);
+    }
+
+    private void trimGameMemory(boolean severe) {
+        if (worker == null || destroyed) return;
+        worker.post(() -> {
+            long handle = session;
+            if (handle != 0 && nativeTrimMemory(handle, severe) < 0) {
+                reportOptionalHostFailure(handle, "Game cache trim failed", nativeErrorText());
+            }
+        });
+    }
+
     @Override protected void onStop() {
         generalStopped = true;
         applyGeneralCamouflage();
@@ -3251,7 +3520,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     }
 
     private boolean detachSurfaceLocked() {
-        if (surfaceNeedsDetach && nativeDetachSurface() == 0) surfaceNeedsDetach = false;
+        if (surfaceNeedsDetach && (!nativeBridgeReady || nativeDetachSurface(session) == 0)) surfaceNeedsDetach = false;
         return !surfaceNeedsDetach;
     }
 
