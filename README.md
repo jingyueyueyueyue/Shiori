@@ -136,3 +136,17 @@ project(":rurinokasane").projectDir = file("../workbench/standalone/rurinokasane
 - 2026-12-10 源码继续更新为 `storage_format=4`：剧情槽移除当前系统变量／注册表的无效副本，以及系统档中已有的已读标记；微小图形对象合并写入，降低 Android 文件分配与索引开销。旧槽独有标记、完整回看、动态像素回退和外部档自包含行为保留，格式 3 逐槽自动迁移。`test_save_slot_compaction.py` 已纳入 Shiori、琉璃及水仙构建门禁，本项尚未重打 APK。
 - CS2 通用 `.cs2save` 使用带长度和校验值的 zlib 封装，读取或列出旧 JSON 档时自动原子迁移；只读目录保留旧档并在后续读取重试。原生 CSS／CSG 继续使用原有记录和压缩语义。
 - 引擎 `scripts/tests/test_save_maintenance.py`、`SaveChunkIOChecks.java` 和 `test_save_upgrade.py` 进入集中验收；Shiori／琉璃直装构建执行相同门禁。调试和验证输出直接归入当月 `archive/`。
+
+## 界面与交互优化（2026-12-10）
+
+本轮只调整界面层与游戏内抽屉的呈现，功能逻辑、扫描／封面／存档／翻译等行为均未改动。改动尚未随版本发布，完整记录见 `CHANGELOG.md`。
+
+- **启动器设计 token**：新增 `launcher/src/main/java/org/galplayer/launcher/ui/DesignTokens.kt`，把间距（`Space`）、圆角（`Radius`）、最小触控高度（`MinTouchTarget`）和卡片／描边／强调色（`ShioriTones`）收口为单一来源。此前各页面各自硬编码 dp 值，同一个「卡片」角色在书架、设置和单游戏面板里并不一致。
+- **层次与可读性**：`LauncherTheme.kt` 增加统一的 `Shapes` 与 `Typography`（收紧中文长标题行高），并导出 `SectionTitleStyle` / `SupportingTextStyle`；`SectionCard` 增加副标题与标题行右侧动作位，设置分类在平板双栏下带摘要行并高亮选中项。
+- **交互反馈**：游戏卡片与「最近游玩」横幅加入按压缩放反馈；封面批量任务从一行小字改为进度条；`SettingSwitchRow` 改为整行可点（原先只有开关本身是热区）；`ChoiceRow` 的下拉触发器改为带容器的按钮并在菜单中标出当前项；封面搜索补充空状态。
+- **间距与一致性**：书架网格、搜索框、筛选 chip、单游戏面板的封面按钮（改为 2×2 等权网格）、导航栏与卡片圆角全部改用 token，不再出现同角色不同尺寸。
+- **双引擎右键按钮统一**：Majiro（`Ui.java`、`GameSettingsOverlay.java`）与 CS2（`PlayerEngineActivity.java`）的游戏内抽屉改用同一套行规格——14dp 圆角、52dp 最小高度、18dp 侧边距、起始对齐、标签最多两行加省略号。「游戏内返回（右键）」在两个引擎中都是面板里唯一的强调填充行；按压 ripple 在强调行上加强，因为抽屉点击后立即关闭。
+- **分辨率稳定性**：抽屉／侧栏宽度上限由固定值改为可用宽度的 86%，窄屏上仍保留一条可点击关闭的遮罩；侧边距随宽度在 12–20dp 间自适应；标签限两行省略，长文案不会撑乱行高。
+- **CS2 收据同步**：`PlayerEngineActivity.java` 受 `engine-cs2/upstream-host/integration.json` 的 `integrated_host_sha256` 钉住，本次已同步更新该文件哈希，`pinned_payload()` 与三方合并 `host_files()` 均通过；下次 CS2 上游重新出包时建议执行一次完整 `--sync-cs2` 重新生成收据。
+- **验证范围**：`:launcher:assembleDebug --offline` 构建通过，`scripts/tests/test_cs2_sync.py` 通过；本轮未做真机验证，界面观感与各分辨率实际表现需装机确认。
+

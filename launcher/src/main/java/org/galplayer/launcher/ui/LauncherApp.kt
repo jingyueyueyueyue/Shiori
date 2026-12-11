@@ -19,8 +19,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -72,13 +74,31 @@ fun LauncherApp(
     }
 
     LauncherTheme(snapshot.settings.themeMode, snapshot.settings.themePalette) {
+        // Both navigations share one set of item colours so the selected tab
+        // reads the same on the rail and on the bottom bar. The default
+        // indicator is derived from `secondary`, which is an unrelated hue for
+        // most palettes; `primaryContainer` keeps the selection on-theme.
+        val navItemColors = NavigationRailItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val barItemColors = NavigationBarItemDefaults.colors(
+            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         AmbientBackground {
             Row(Modifier.fillMaxSize()) {
                 if (rail) {
                     NavigationRail(
-                        modifier = Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding().padding(12.dp)
-                            .width(112.dp).clip(RoundedCornerShape(28.dp)),
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                        modifier = Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding().padding(Space.md)
+                            .width(112.dp).clip(RoundedCornerShape(Radius.pill)),
+                        containerColor = ShioriTones.card,
                     ) {
                         NavigationRailItem(
                             selected = selectedTab == 0,
@@ -86,6 +106,7 @@ fun LauncherApp(
                             modifier = Modifier.height(76.dp),
                             icon = { Icon(Icons.Rounded.SportsEsports, "游戏库", Modifier.size(30.dp)) },
                             label = { Text("游戏库", style = MaterialTheme.typography.bodyMedium) },
+                            colors = navItemColors,
                         )
                         NavigationRailItem(
                             selected = selectedTab == 1,
@@ -93,6 +114,7 @@ fun LauncherApp(
                             modifier = Modifier.height(76.dp),
                             icon = { Icon(Icons.Rounded.Settings, "设置", Modifier.size(30.dp)) },
                             label = { Text("设置", style = MaterialTheme.typography.bodyMedium) },
+                            colors = navItemColors,
                         )
                     }
                 }
@@ -103,9 +125,10 @@ fun LauncherApp(
                     bottomBar = {
                         if (!rail) {
                             NavigationBar(
-                                modifier = Modifier.navigationBarsPadding().padding(horizontal = 48.dp, vertical = 10.dp)
-                                    .height(66.dp).clip(RoundedCornerShape(28.dp)),
-                                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                                modifier = Modifier.navigationBarsPadding()
+                                    .padding(horizontal = 48.dp, vertical = Space.md)
+                                    .height(66.dp).clip(RoundedCornerShape(Radius.pill)),
+                                containerColor = ShioriTones.card,
                                 tonalElevation = 0.dp,
                             ) {
                                 NavigationBarItem(
@@ -113,12 +136,14 @@ fun LauncherApp(
                                     onClick = { selectedTab = 0 },
                                     icon = { Icon(Icons.Rounded.SportsEsports, "游戏库") },
                                     label = { Text("游戏库") },
+                                    colors = barItemColors,
                                 )
                                 NavigationBarItem(
                                     selected = selectedTab == 1,
                                     onClick = { selectedTab = 1 },
                                     icon = { Icon(Icons.Rounded.Settings, "设置") },
                                     label = { Text("设置") },
+                                    colors = barItemColors,
                                 )
                             }
                         }

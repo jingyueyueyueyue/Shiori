@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -75,10 +76,14 @@ fun GameArtwork(
     val icon = rememberArtwork(game.iconPath, 512)
     val protected = adultProtection && game.coverSensitive
     val colors = MaterialTheme.colorScheme
-    val placeholderBrush = Brush.linearGradient(
-        listOf(colors.primary.copy(alpha = 0.78f), colors.secondary, colors.tertiary),
-    )
-    Box(modifier.clip(RoundedCornerShape(12.dp)).background(placeholderBrush)) {
+    // Placeholder ramp stays inside one hue. Mixing primary, secondary and
+    // tertiary produced the same muddy blend as the old page backdrop, and a
+    // light dark-mode accent left the white engine label unreadable. Anchoring
+    // the ramp on a darkened accent keeps it decorative but always legible.
+    val base = lerp(colors.primary, Color.Black, 0.28f)
+    val deep = lerp(colors.primary, Color.Black, 0.58f)
+    val placeholderBrush = Brush.linearGradient(listOf(base, lerp(base, deep, 0.6f), deep))
+    Box(modifier.clip(RoundedCornerShape(Radius.artwork)).background(placeholderBrush)) {
         when {
             cover != null -> {
                 Image(
@@ -90,9 +95,7 @@ fun GameArtwork(
             }
             icon != null -> {
                 Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.radialGradient(listOf(colors.primary.copy(alpha = 0.72f), colors.secondary)),
-                    ),
+                    Modifier.fillMaxSize().background(Brush.radialGradient(listOf(base, deep))),
                     contentAlignment = Alignment.Center,
                 ) {
                     SurfaceIcon(icon)
@@ -118,7 +121,7 @@ fun GameArtwork(
 @Composable
 private fun SurfaceIcon(icon: ImageBitmap) {
     Box(
-        Modifier.padding(22.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.82f)).padding(18.dp),
+        Modifier.padding(Space.xl).clip(RoundedCornerShape(Radius.card)).background(Color.White.copy(alpha = 0.82f)).padding(Space.lg),
         contentAlignment = Alignment.Center,
     ) {
         Image(icon, null, Modifier.size(82.dp), contentScale = ContentScale.Fit)

@@ -6,9 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,13 +16,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,7 +62,10 @@ fun GameManagement(
         )
     } else {
         ModalBottomSheet(onDismissRequest = onDismiss) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), content = content)
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = Space.lg),
+                content = content,
+            )
         }
     }
 }
@@ -86,35 +86,71 @@ private fun GameManagementContent(
     var hud by remember(game.id) { mutableStateOf(game.settings.hudEnabled) }
     var isolated by remember(game.id) { mutableStateOf(game.settings.isolated) }
     var removeConfirm by remember { mutableStateOf(false) }
+
+    // Header: artwork, then a title block whose levels are title → badge →
+    // last-played, instead of three equally weighted lines.
     Row(verticalAlignment = Alignment.CenterVertically) {
         GameArtwork(game, snapshot.settings.adultProtection, Modifier.size(width = 86.dp, height = 116.dp))
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(Space.lg))
         Column(Modifier.weight(1f)) {
             Text("单游戏管理", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(Space.sm))
             EngineBadge(game.engine)
             if (game.lastPlayed > 0) {
-                Text("上次游玩：${DateUtils.getRelativeTimeSpanString(game.lastPlayed)}", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(Space.xs))
+                Text(
+                    "上次游玩：${DateUtils.getRelativeTimeSpanString(game.lastPlayed)}",
+                    style = SupportingTextStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
-    Spacer(Modifier.height(12.dp))
-    Text("目录：${game.documentId}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(14.dp))
+
+    Spacer(Modifier.height(Space.md))
+    Text(
+        "目录：${game.documentId}",
+        style = SupportingTextStyle,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(Space.md))
     OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("启动器显示名称") }, singleLine = true)
-    Spacer(Modifier.height(8.dp))
-    Text("游戏信息与封面", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    Text("封面来源：${game.coverOrigin.label} · 手动替换优先", style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { viewModel.openCoverSearch(game) }, modifier = Modifier.weight(1f)) { Text("在线搜索") }
-        OutlinedButton(onClick = { onChooseCover(game) }, modifier = Modifier.weight(1f)) { Text("本地图片") }
+
+    Spacer(Modifier.height(Space.lg))
+    Text("游戏信息与封面", style = SectionTitleStyle)
+    Spacer(Modifier.height(Space.xs))
+    Text(
+        "封面来源：${game.coverOrigin.label} · 手动替换优先",
+        style = SupportingTextStyle,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(Space.sm))
+    // Cover actions are a 2×2 grid of equal-weight buttons; each keeps the
+    // shared minimum touch height so the grid stays even on small screens.
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        ShioriOutlinedButton(
+            onClick = { viewModel.openCoverSearch(game) },
+            modifier = Modifier.weight(1f),
+        ) { Text("在线搜索") }
+        ShioriOutlinedButton(
+            onClick = { onChooseCover(game) },
+            modifier = Modifier.weight(1f),
+        ) { Text("本地图片") }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { viewModel.reextractArtwork(game) }, modifier = Modifier.weight(1f)) { Text("重新提取") }
-        OutlinedButton(onClick = { viewModel.restoreDefaultArtwork(game) }, modifier = Modifier.weight(1f)) { Text("恢复默认") }
+    Spacer(Modifier.height(Space.sm))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
+        ShioriOutlinedButton(
+            onClick = { viewModel.reextractArtwork(game) },
+            modifier = Modifier.weight(1f),
+        ) { Text("重新提取") }
+        ShioriOutlinedButton(
+            onClick = { viewModel.restoreDefaultArtwork(game) },
+            modifier = Modifier.weight(1f),
+        ) { Text("恢复默认") }
     }
-    HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+    HorizontalDivider(Modifier.padding(vertical = Space.lg))
+
     ChoiceRow("文本与语种", textMode, TextMode.entries.map { Choice(it, it.label) }, { textMode = it },
         "CS2 使用在线翻译时回退为日语原文")
     ChoiceRow("引擎识别修正", engine, listOf<Choice<EngineType?>>(
@@ -134,8 +170,12 @@ private fun GameManagementContent(
     if (BuildConfig.DEBUG || snapshot.settings.advanced) {
         SettingSwitchRow("隔离存档测试启动", isolated, { isolated = it }, "使用独立临时存档，不读取正式存档")
     }
-    Spacer(Modifier.height(12.dp))
-    Button(
+
+    Spacer(Modifier.height(Space.lg))
+    // Primary action and destructive action are visually separated: the save
+    // button is filled and full width, the removal action sits below it as a
+    // quiet error-coloured text button.
+    ShioriButton(
         onClick = {
             viewModel.updateGameSettings(game, game.settings.copy(
                 customTitle = title.trim().takeIf { it.isNotBlank() && it != game.title },
@@ -150,13 +190,13 @@ private fun GameManagementContent(
         },
         modifier = Modifier.fillMaxWidth(),
     ) { Text("保存单游戏设置") }
-    Spacer(Modifier.height(8.dp))
-    TextButton(
+    Spacer(Modifier.height(Space.sm))
+    ShioriTextButton(
         onClick = { removeConfirm = true },
         modifier = Modifier.fillMaxWidth(),
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        contentColor = MaterialTheme.colorScheme.error,
     ) { Text("移出游戏库（不删除游戏文件）") }
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(Space.xl))
     if (removeConfirm) {
         AlertDialog(
             onDismissRequest = { removeConfirm = false },
