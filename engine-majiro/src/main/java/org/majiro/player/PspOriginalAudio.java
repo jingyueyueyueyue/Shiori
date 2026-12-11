@@ -114,13 +114,11 @@ final class PspOriginalAudio {
         int channels,rate;
         long samples;
     }
-    private static Info info(File source) throws IOException {
+    private static Info info(java.io.InputStream input) throws IOException {
         byte[] header=new byte[20];
-        try(FileInputStream input=new FileInputStream(source)) {
-            int at=0,count;
-            while(at<header.length && (count=input.read(header,at,header.length-at))>0)at+=count;
-            if(at<header.length)return null;
-        }
+        int at=0,count;
+        while(at<header.length && (count=input.read(header,at,header.length-at))>0)at+=count;
+        if(at<header.length)return null;
         if(header[0]!=(byte)0x80 || header[1]!=0)return null;
         int type=header[4]&255;
         boolean adx=type>=2 && type<=4 && header[5]==18 && header[6]==4;
@@ -132,6 +130,14 @@ final class PspOriginalAudio {
            result.samples<=0 || result.samples*result.channels*2>0xffffffffL-36)
             throw new IOException("invalid original CRI audio header");
         return result;
+    }
+    private static Info info(File source) throws IOException {
+        try(FileInputStream input=new FileInputStream(source)) {
+            return info(input);
+        }
+    }
+    static boolean isOriginalAudio(java.io.InputStream input) throws IOException {
+        return info(input)!=null;
     }
     static long duration(String path) throws IOException {
         Info details=info(new File(path));

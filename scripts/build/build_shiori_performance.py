@@ -211,7 +211,9 @@ def main():
                            cwd=app, stdout=stream, stderr=subprocess.STDOUT, check=True)
         report['shiori_stage2_media_preflight'] = json.loads(
             (ROOT / 'reports/shiori_stage2_media_integration_tests.json').read_text(encoding='utf8'))
-        for name in ('test_pixel_checkpoint_stream', 'test_native_frame_resume', 'test_save_slot_compaction',
+        for name in ('test_pixel_checkpoint_stream', 'test_host_load_atomicity',
+                     'test_runtime_performance', 'test_android_event_wait', 'test_present_pipeline',
+                     'test_native_frame_resume', 'test_save_slot_compaction',
                      'test_sprite_negative_transparency', 'test_page_dimension_normalization',
                      'test_sumire_checkpoint_positions', 'test_modify_inplace'):
             with (evidence / (name + '.log')).open('wb') as stream:
@@ -229,6 +231,10 @@ def main():
         environment = os.environ.copy()
         environment["JAVA_HOME"] = tools["java"]
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
+        apk_folder = app / "launcher/build/outputs/apk/debug"
+        # Packaging an update into the previous debug APK can leave the old
+        # uncompressed native library as unused space. Recreate the container.
+        (apk_folder / "launcher-debug.apk").unlink(missing_ok=True)
         command = [str(app / "gradlew.bat"), ":launcher:assembleDebug", "--offline", "--no-daemon",
                    "--no-build-cache", "--no-configuration-cache", "--max-workers=1", "--console=plain", "--stacktrace",
                    "-Pkotlin.compiler.execution.strategy=in-process", "-Pkotlin.incremental=false"]
@@ -240,7 +246,6 @@ def main():
             raise RuntimeError("Native sources changed during packaging")
         if source_snapshot(app)!=tracked:
             raise RuntimeError("Shiori engine sources changed during packaging")
-        apk_folder = app / "launcher/build/outputs/apk/debug"
         metadata = json.loads((apk_folder / "output-metadata.json").read_text(encoding="utf8"))
         artifact, = metadata["elements"]
         apk = apk_folder / artifact["outputFile"]

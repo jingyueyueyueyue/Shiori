@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
 import java.io.File;
+import java.nio.file.Files;
 import java.util.Arrays;
 
 public final class ShioriStage2MediaIntegrationChecks {
@@ -137,6 +138,37 @@ public final class ShioriStage2MediaIntegrationChecks {
         GameBridge.assetMode = false;
     }
 
+    static void criWithLegacyExtension() throws Exception {
+        byte[] adx = member(160, true);
+        adx[4] = 3;
+        adx[7] = 2;
+        byte[] ahx = member(160, true);
+        ahx[4] = 0x10;
+        ahx[5] = ahx[6] = 0;
+        ahx[18] = 6;
+        int metadataBefore = android.media.MediaMetadataRetriever.instances;
+        String music = region("title.wav", adx, 139);
+        check(!MediaSourceRegistry.directPath(music), "ADX in a WAV member used direct Android audio");
+        check(Arrays.equals(adx, Files.readAllBytes(new File(music).toPath())),
+            "materialized ADX lost bytes or read outside the member");
+        check(GameBridge.duration(music) == 2000, "wrapped ADX duration failed");
+        GameBridge.audio("play", "music", music, "", true, 1000, 0, 0, 0, false);
+        check(music.equals(PspOriginalAudio.lastDataSourcePath) && GameBridge.players.get("music").asyncCalls == 1,
+            "wrapped ADX missed the CRI playback path");
+        stop("music");
+
+        GameBridge.resolvedUri = Uri.parse("content://docs/voice.ogg");
+        GameBridge.resolvedFd = source(ahx, 0);
+        Os.sources.put(GameBridge.resolvedFd, ahx);
+        Os.sizes.put(GameBridge.resolvedFd, (long)ahx.length);
+        String voice = GameBridge.cacheMediaFile("legacy-voice.ogg");
+        check(!MediaSourceRegistry.directPath(voice), "loose AHX in an OGG file used Android audio");
+        check(Arrays.equals(ahx, Files.readAllBytes(new File(voice).toPath())), "materialized AHX bytes differ");
+        check(GameBridge.duration(voice) == 2000, "wrapped AHX duration failed");
+        check(android.media.MediaMetadataRetriever.instances == metadataBefore,
+            "wrapped CRI audio reached Android metadata retrieval");
+    }
+
     static void reusableSound() throws Exception {
         String wav = region("click.wav", member(256, false), 128);
         GameBridge.audio("play", "sound_ch_0", wav, "", false, 1000, 0, 0, 0, false);
@@ -188,6 +220,7 @@ public final class ShioriStage2MediaIntegrationChecks {
         GameBridge.context = new Context(root);
         directOgg(root);
         criAndAsset();
+        criWithLegacyExtension();
         reusableSound();
         loopPromotion();
         MediaSourceRegistry.clear();

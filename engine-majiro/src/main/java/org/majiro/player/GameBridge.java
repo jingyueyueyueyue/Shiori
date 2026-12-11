@@ -282,7 +282,23 @@ public final class GameBridge {
         textIdentity=identity;
     }
     public static String translationMode(){return launchTextMode!=null?launchTextMode:TranslationSettings.load(context).mode;}
-    public static void requestOriginalMenu(){gameButtons.getAndUpdate(value->value|2);}
+    private static native void nativeWake(boolean displayFrame);
+    private static final java.util.concurrent.atomic.AtomicBoolean animationFramePending =
+        new java.util.concurrent.atomic.AtomicBoolean();
+    private static final android.os.Handler animationLooper =
+        new android.os.Handler(android.os.Looper.getMainLooper());
+    private static void wakeGame() {
+        try { nativeWake(false); }
+        catch (UnsatisfiedLinkError starting) { /* The SDL game library is still loading. */ }
+    }
+    public static void requestAnimationFrame() {
+        if (!animationFramePending.compareAndSet(false, true)) return;
+        if (!animationLooper.post(() -> android.view.Choreographer.getInstance().postFrameCallback(time -> {
+            animationFramePending.set(false);
+            nativeWake(true);
+        }))) animationFramePending.set(false);
+    }
+    public static void requestOriginalMenu(){gameButtons.getAndUpdate(value->value|2);wakeGame();}
     static boolean supportsNarcissuPspShortcuts(){
         try{
             byte[] descriptor=readFile("majiro-game.json");
@@ -291,15 +307,16 @@ public final class GameBridge {
             return id.equals("Narcissu_PSP_ULJM05674_2x");
         }catch(Exception ignored){return false;}
     }
-    static void requestPspSkip(){gameButtons.getAndUpdate(value->value|(1<<8));}
-    static void requestPspBacklog(){gameButtons.getAndUpdate(value->value|(1<<9));}
+    static void requestPspSkip(){gameButtons.getAndUpdate(value->value|(1<<8));wakeGame();}
+    static void requestPspBacklog(){gameButtons.getAndUpdate(value->value|(1<<9));wakeGame();}
     // Internal host request; native removes this bit before game input.
-    public static void requestPresentationRedraw(){gameButtons.getAndUpdate(value->value|(1<<10));}
+    public static void requestPresentationRedraw(){gameButtons.getAndUpdate(value->value|(1<<10));wakeGame();}
     public static int consumeGameButtons(){return gameButtons.getAndSet(0);}
-    public static void requestGameKey(int key){GameTouchKeys.request(key);}
+    public static void requestGameKey(int key){GameTouchKeys.request(key);wakeGame();}
     public static int consumeGameKeys(){return GameTouchKeys.consume();}
     public static void requestWindowMenu(int command){
         GameWindowCommands.request(command);
+        wakeGame();
     }
     public static int consumeWindowMenu(){return GameWindowCommands.consume();}
     /** Pack the independent host queues so native polls them with one JNI call. */
@@ -1366,11 +1383,6 @@ public final class GameBridge {
         Uri uri = resolve(name);
         if (uri == null) return null;
         if (directAudioSource(name)) {
-            if (fileMode) {
-                File file = new File(uri.getPath()).getAbsoluteFile();
-                return MediaSourceRegistry.loose(context, context.getCacheDir(), uri,
-                    file.getAbsolutePath(), null, file.length());
-            }
             ParcelFileDescriptor descriptor = null;
             try {
                 descriptor = openDescriptor(uri);
@@ -1378,13 +1390,22 @@ public final class GameBridge {
                 long size = descriptor.getStatSize();
                 if (size < 0) size = Os.lseek(descriptor.getFileDescriptor(), 0, OsConstants.SEEK_END);
                 if (size < 0) throw new java.io.IOException("loose audio is not seekable: " + name);
-                return MediaSourceRegistry.loose(context, context.getCacheDir(), uri, null, descriptor, size);
+                if (!PspOriginalAudio.isOriginalAudio(mediaRegion(descriptor, 0, size))) {
+                    if (fileMode) {
+                        File file = new File(uri.getPath()).getAbsoluteFile();
+                        return MediaSourceRegistry.loose(context, context.getCacheDir(), uri,
+                            file.getAbsolutePath(), null, size);
+                    }
+                    String path = MediaSourceRegistry.loose(context, context.getCacheDir(), uri, null, descriptor, size);
+                    descriptor = null; // The registry owns the descriptor now.
+                    return path;
+                }
             } catch (java.io.FileNotFoundException missingLooseFile) {
-                if (descriptor != null) descriptor.close();
                 return null;
             } catch (Exception directFailure) {
-                if (descriptor != null) descriptor.close();
                 DiagnosticLog.write("media","direct loose source unavailable; materializing "+name+": "+directFailure);
+            } finally {
+                if (descriptor != null) descriptor.close();
             }
         }
         try (InputStream input = openInput(uri)) {
@@ -1396,6 +1417,17 @@ public final class GameBridge {
         }
     }
 
+    private static InputStream mediaRegion(ParcelFileDescriptor source, long offset, long length) {
+        return new MediaSliceInputStream(offset, length, (position, buffer, at, count) -> {
+            for (;;) {
+                try { return Os.pread(source.getFileDescriptor(), buffer, at, count, position); }
+                catch (android.system.ErrnoException error) {
+                    if (error.errno != OsConstants.EINTR) throw new java.io.IOException(error);
+                }
+            }
+        });
+    }
+
     public static String cacheMediaRegion(String name, int descriptor, long offset, long length) throws Exception {
         ParcelFileDescriptor source = ParcelFileDescriptor.fromFd(descriptor);
         boolean registered = false;
@@ -1404,21 +1436,16 @@ public final class GameBridge {
             if (size >= 0 && (offset < 0 || offset > size || length < 0 || length > size - offset))
                 throw new java.io.IOException("audio member is outside its archive");
             if (directAudioSource(name) && size >= 0) try {
-                String path = MediaSourceRegistry.region(context.getCacheDir(), name, source, offset, length, size);
-                registered = true;
-                return path;
+                // PSP ports can expose original CRI data under the script's WAV/OGG names.
+                if (!PspOriginalAudio.isOriginalAudio(mediaRegion(source, offset, length))) {
+                    String path = MediaSourceRegistry.region(context.getCacheDir(), name, source, offset, length, size);
+                    registered = true;
+                    return path;
+                }
             } catch (Exception directFailure) {
                 DiagnosticLog.write("media","direct archive source unavailable; materializing "+name+": "+directFailure);
             }
-            InputStream input = new MediaSliceInputStream(offset, length, (position, buffer, at, count) -> {
-                for (;;) {
-                    try { return Os.pread(source.getFileDescriptor(), buffer, at, count, position); }
-                    catch (android.system.ErrnoException error) {
-                        if (error.errno != OsConstants.EINTR) throw new java.io.IOException(error);
-                    }
-                }
-            });
-            File file = MediaCache.materialize(context.getCacheDir(), "media", name, input, length);
+            File file = MediaCache.materialize(context.getCacheDir(), "media", name, mediaRegion(source, offset, length), length);
             return file.getAbsolutePath();
         } finally {
             if (!registered) source.close();
@@ -1913,7 +1940,10 @@ public final class GameBridge {
         owner.setOnCompletionListener(new MediaPlayer.OnCompletionListener(){
             @Override public void onCompletion(MediaPlayer completed){
                 synchronized(GameBridge.class){
-                    if(players.get(channel)==owner)audioCompletion.put(channel,true);
+                    if(players.get(channel)==owner){
+                        audioCompletion.put(channel,true);
+                        if(channel.equals("voice"))wakeGame();
+                    }
                 }
             }
         });

@@ -110,10 +110,11 @@ public final class GameBridge {
  static Context context;static String mediaError;static boolean assetMode,audioDirectSources=true,fileMode;
  static android.net.Uri resolvedUri;static int resolvedFd;
  static android.net.Uri resolve(String name){return resolvedUri;}
- static InputStream openInput(android.net.Uri uri){throw new AssertionError("unexpected materialize");}
+ static InputStream openInput(android.net.Uri uri){return new ByteArrayInputStream(Os.sources.get(resolvedFd));}
  static ParcelFileDescriptor openDescriptor(android.net.Uri uri)throws Exception{return ParcelFileDescriptor.fromFd(resolvedFd);}
  static final HashMap<String,java.io.File> mediaFiles=new HashMap<>();
  static void setMediaError(String value){mediaError=value;}
+ static void wakeGame(){}
  static final HashMap<String,MediaPlayer> players=new HashMap<>(),nextPlayers=new HashMap<>();
  static final HashMap<String,Boolean> audioCompletion=new HashMap<>();
  static final HashMap<String,String> audioSourcePaths=new HashMap<>();
@@ -139,7 +140,8 @@ public final class GameBridge {
 def original_audio(folder):
     source = (ROOT / "engine-majiro/src/main/java/org/majiro/player/PspOriginalAudio.java").read_text(encoding="utf8")
     pieces = [block(source, signature) for signature in (
-        "private static long be32(", "private static final class Info", "private static Info info(")]
+        "private static long be32(", "private static final class Info", "private static Info info(java.io.InputStream",
+        "private static Info info(File", "static boolean isOriginalAudio(")]
     duration = block(source, "static long duration(").replace("static long duration(", "static long originalDuration(")
     rate = block(source, "static int sampleRate(").replace("static int sampleRate(", "static int originalSampleRate(")
     pieces += [duration, rate]
@@ -182,6 +184,7 @@ def main():
     bridge = bridge_path.read_text(encoding="utf8")
     signatures = (
         "private static boolean directAudioSource(", "public static String cacheMediaFile(",
+        "private static InputStream mediaRegion(",
         "public static String cacheMediaRegion(",
         "public static boolean isMediaCacheValid(", "public static long duration(",
         "private static final class AudioRequest", "public static synchronized boolean audioFrequency(",
@@ -262,7 +265,7 @@ def main():
         "checks": measured["checks"], "device_accessed": False,
         "scope": "merged production GameBridge/MediaSourceRegistry/MediaCache/AudioLifecycle with desktop Android stubs; real CRI header duration/sampleRate algorithms; CRI native decode and device playback not executed",
         "direct_ogg": "descriptor offset/length plus prepareAsync",
-        "cri_and_asset": "atomically materialized files without payload hashing or fsync; CRI duration=2000ms/sampleRate=48000 fast paths",
+        "cri_and_asset": "materialized files including CRI headers wrapped as WAV or OGG; CRI duration=2000ms/sampleRate=48000 fast paths",
         "system_sound": "completed WAV reused without another prepareAsync; final stop releases pins/player",
         "movie_stop": "Shiori stopAndWait preserved",
         "media_cache": "shared bounded cache with playback leases and length-only reuse",
