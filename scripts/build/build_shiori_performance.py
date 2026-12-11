@@ -212,6 +212,8 @@ def main():
         report['shiori_stage2_media_preflight'] = json.loads(
             (ROOT / 'reports/shiori_stage2_media_integration_tests.json').read_text(encoding='utf8'))
         for name in ('test_pixel_checkpoint_stream', 'test_host_load_atomicity',
+                     'test_player_readmark_owners', 'test_lua_vm_save_scheduling_20261210',
+                     'test_area_keyboard_defaults', 'test_emulator_sdl_input',
                      'test_runtime_performance', 'test_android_event_wait', 'test_present_pipeline',
                      'test_native_frame_resume', 'test_save_slot_compaction',
                      'test_sprite_negative_transparency', 'test_page_dimension_normalization',
