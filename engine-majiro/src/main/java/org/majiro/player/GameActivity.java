@@ -47,19 +47,37 @@ public final class GameActivity extends SDLActivity {
         }
     }
     @Override public void onBackPressed(){requestGameBack();}
+    /**
+     * Secondary mouse button opens or closes the in-game rail.
+     *
+     * Both press and release are consumed so the game never sees a stray
+     * right-click, and a press while the rail is already open closes it again
+     * instead of stacking a second rail.
+     */
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
         if(settingsOverlay!=null&&event.isFromSource(InputDevice.SOURCE_MOUSE)
                 &&event.getActionButton()==MotionEvent.BUTTON_SECONDARY){
-            if(event.getActionMasked()==MotionEvent.ACTION_BUTTON_PRESS)settingsOverlay.show();
+            if(event.getActionMasked()==MotionEvent.ACTION_BUTTON_PRESS)toggleSettingsRail();
             if(event.getActionMasked()==MotionEvent.ACTION_BUTTON_PRESS
                     ||event.getActionMasked()==MotionEvent.ACTION_BUTTON_RELEASE)return true;
         }
         return super.dispatchGenericMotionEvent(event);
     }
+    /** Opens the rail, or closes it when it is already showing. */
+    private void toggleSettingsRail(){
+        if(settingsOverlay==null||destroyed||isFinishing()||exitRequested||exitDialog!=null)return;
+        if(!settingsOverlay.dismiss())settingsOverlay.show();
+    }
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         if(settingsOverlay!=null&&event.isFromSource(InputDevice.SOURCE_MOUSE)
                 &&(event.getButtonState()&MotionEvent.BUTTON_SECONDARY)!=0
-                &&(event.getButtonState()&MotionEvent.BUTTON_PRIMARY)==0)return true;
+                &&(event.getButtonState()&MotionEvent.BUTTON_PRIMARY)==0){
+            // A secondary press arrives as a touch event too; opening here
+            // keeps the rail reachable even when the generic motion route is
+            // not delivered for this pointer.
+            if(event.getActionMasked()==MotionEvent.ACTION_DOWN)toggleSettingsRail();
+            return true;
+        }
         return super.dispatchTouchEvent(event);
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event){
@@ -140,10 +158,20 @@ public final class GameActivity extends SDLActivity {
         }
         for(int key:released)if(!keyboardKeys.containsValue(key))onNativeKeyUp(key);
     }
+    /**
+     * Back key handling.
+     *
+     * With the rail open the key closes it. With the rail closed it opens the
+     * rail, matching CatSystem2: the floating ball that used to open the rail
+     * is gone, so the back key is now the touch-screen route into the same
+     * menu. "返回上一层（右键）" inside the rail still performs the original
+     * in-game back action, so nothing the key used to do is lost.
+     */
     void requestGameBack(){
         if(Looper.myLooper()!=Looper.getMainLooper()){runOnUiThread(this::requestGameBack);return;}
         if(destroyed||isFinishing()||exitRequested||exitDialog!=null)return;
-        if(settingsOverlay!=null&&settingsOverlay.dismiss())return;
+        if(settingsOverlay!=null&&(settingsOverlay.dismiss()||settingsOverlay.isShowing()))return;
+        if(settingsOverlay!=null){settingsOverlay.show();return;}
         GameBridge.requestOriginalMenu();
     }
     void sendGameKey(int key){

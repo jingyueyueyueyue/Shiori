@@ -130,11 +130,12 @@ def main():
         pairs += [(path,app/"engine-majiro/src/main/assets/runtime"/path.name) for path in runtime_sources]
         pairs += [(source / "player/android/src/org/majiro/player" / name,
                    app / "engine-majiro/src/main/java/org/majiro/player" / name)
-                  for name in ("RenderMemoryPolicy.java", "GlyphScratch.java", "EngineFeatures.java",
+                  for name in ("RenderMemoryPolicy.java", "GlyphCache.java", "GlyphScratch.java", "EngineFeatures.java",
                                "SaveObjectCatalog.java", "SaveChunkIO.java", "SaveMigration.java", "PspSavedataStore.java", "PcFontPatch.java", "PcFontCodec.java", "PcFontTypography.java", "PatchManifest.java",
-                               "MovieTextures.java", "MovieReceipts.java", "MovieFrame.java", "MovieFramePool.java",
+                               "MovieTextures.java", "MovieReceipts.java", "MovieFrame.java", "MovieFramePool.java", "MovieFramePixels.java",
                                "PspDisplayClock.java", "PspDisplaySamples.java",
-                               "VideoSharedTexture.java", "MediaSessionOwner.java", "MediaCache.java", "TranslationService.java",
+                               "VideoSharedTexture.java", "MediaSessionOwner.java", "MediaSliceInputStream.java",
+                               "MediaCache.java", "MediaSourceRegistry.java", "MovieShaderCache.java", "TranslationService.java",
                                "TranslationCacheKeys.java", "VirtualGamepadView.java", "TouchInputRouter.java")]
         # GameBridge has target-specific Android compatibility guards. Verify
         # its integration without replacing it with the standalone variant.
@@ -144,7 +145,12 @@ def main():
                       "message=displayPcFontText(message)", "resolvedFace=resolvePcFontFace(resolvedFace)",
                       "movieSharedFrame()", "movieCpuFrame()", "int[] pspDisplaySnapshot()",
                       "PspDisplayClock.active(true)", "PspDisplayClock.active(false)",
-                      "requestPresentationRedraw()", "save_gc_indexes", "saveObjectCatalog.changed(name)"):
+                      "requestPresentationRedraw()", "save_gc_indexes", "saveObjectCatalog.changed(name)",
+                      "MediaSourceRegistry", "AudioRequest", "prepareAsync()", "audioFadeExecutor",
+                      "PspOriginalAudio.setDataSource", "PspOriginalAudio.duration", "PspOriginalAudio.sampleRate",
+                      "PspOriginalAudio.release", "PspOriginalAudio.trim", "retireAudio(String id, MediaPlayer player)",
+                      "audioCachePins", "reusableSystemSounds", "completedSystemSounds", "assetMode", "lockedTextMode",
+                      "override_isolated", "MovieTextures.stopAndWait()", "volatile String launchTextMode"):
             if token not in bridge:
                 raise RuntimeError("Shiori GameBridge is missing " + token)
         activity = (app / "engine-majiro/src/main/java/org/majiro/player/GameActivity.java").read_text(encoding="utf8")
@@ -199,6 +205,12 @@ def main():
                            cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
         report['legacy_menu_function_preflight'] = json.loads(
             (source / 'reports/legacy_menu_function_tests.json').read_text(encoding='utf8'))
+        with (evidence / 'shiori_stage2_media.log').open('wb') as stream:
+            subprocess.run([sys.executable, '-B', '-X', 'utf8',
+                            str(app / 'scripts/tests/test_shiori_stage2_media_integration.py')],
+                           cwd=app, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        report['shiori_stage2_media_preflight'] = json.loads(
+            (ROOT / 'reports/shiori_stage2_media_integration_tests.json').read_text(encoding='utf8'))
         for name in ('test_pixel_checkpoint_stream', 'test_native_frame_resume', 'test_save_slot_compaction',
                      'test_sprite_negative_transparency', 'test_page_dimension_normalization',
                      'test_sumire_checkpoint_positions', 'test_modify_inplace'):
@@ -208,7 +220,7 @@ def main():
                                cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
         with (evidence / 'sumire_save_menu.log').open('wb') as stream:
             subprocess.run([sys.executable, '-B', '-X', 'utf8',
-                            str(ROOT / 'scripts/tests/verify_sumire_save_menu.py')],
+                            str(ROOT / 'localization/sumire/scripts/analysis/verify_sumire_save_menu.py')],
                            cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
         report['sumire_save_menu_preflight'] = json.loads(
             (ROOT / 'reports/sumire_save_menu_20261210.json').read_text(encoding='utf8'))

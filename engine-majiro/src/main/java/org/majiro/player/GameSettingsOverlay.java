@@ -1,15 +1,12 @@
 package org.majiro.player;
 
-import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
 import android.view.ViewGroup;
-import android.view.Window;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -19,18 +16,27 @@ import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** In-app edge handle; no system overlay permission or external window owner. */
+/**
+ * In-game control rail; no system overlay permission or external window owner.
+ *
+ * The rail is opened by a secondary mouse button anywhere in the game, the
+ * same gesture CatSystem2 uses, and by the Android back key. The old draggable
+ * edge ball is gone: it covered game text, had to be re-found after every
+ * rotation, and its tap target competed with the game's own left-click.
+ */
 final class GameSettingsOverlay {
     private final GameActivity activity;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final FrameLayout layer;
-    private final TextView ball;
     private final SharedPreferences preferences;
     private final boolean narcissuPspShortcuts;
-    private final int size;
-    private boolean right=true,dragging,closed;
-    private float downX,downY,startX,startY,fraction=.35f;
-    private Dialog drawer;
+    private boolean closed;
+    /** Rail container while it is on screen, null when hidden. */
+    private FrameLayout railContainer;
+    private View railPanel;
+    private View railScrim;
+    /** True while the rail is animating out, so a second dismiss is a no-op. */
+    private boolean closing;
     private TextView status;
     private LinearLayout touchPanel;
     private GamePerformanceMonitor performanceMonitor;
@@ -38,7 +44,7 @@ final class GameSettingsOverlay {
     private final ArrayList<TouchKey> touchKeys=new ArrayList<>();
     private final Runnable update=new Runnable(){
         @Override public void run(){
-            if(closed||drawer==null)return;
+            if(closed||railContainer==null||status==null)return;
             status.setText(modeLabel(GameBridge.translationMode())+"\n"+
                 (GameBridge.isTextModeLocked()?"":TranslationService.call(activity,"status","")));
             status.postDelayed(this,1000);
@@ -49,25 +55,14 @@ final class GameSettingsOverlay {
         this.activity=activity;
         narcissuPspShortcuts=GameBridge.supportsNarcissuPspShortcuts();
         preferences=activity.getSharedPreferences("game-overlay",0);
-        right=preferences.getBoolean("right",true);fraction=preferences.getFloat("position",.35f);
-        size=Ui.dp(activity,44);
         Ui.Colors colors=Ui.colors(activity);
         layer=new FrameLayout(activity);
         layer.setClipChildren(false);layer.setMotionEventSplittingEnabled(true);
-        ball=Ui.text(activity,"≡",24,colors.onAccent,true);
-        ball.setGravity(Gravity.CENTER);ball.setAlpha(.68f);ball.setElevation(Ui.dp(activity,8));
-        ball.setBackground(Ui.ripple(activity,colors,colors.accent,22,false));
-        ball.setContentDescription("游戏设置，拖动可移动，点击展开");
-        ball.setFocusable(true);
-        layer.addView(ball,new FrameLayout.LayoutParams(size,size));
         activity.addContentView(layer,new ViewGroup.LayoutParams(-1,-1));
         layer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             if(r-l==or-ol&&b-t==ob-ot)return;
-            if(!dragging)snap(false);fitTouchPanel();
+            fitTouchPanel();
         });
-        ball.setOnClickListener(v->show());
-        ball.setOnTouchListener((view,event)->touch(event));
-        layer.post(()->snap(false));
         setTouchKeysVisible(activity.getIntent().hasExtra("override_touch_keys")
             ?activity.getIntent().getBooleanExtra("override_touch_keys",false)
             :preferences.getBoolean("touch-keys",false));
@@ -192,47 +187,25 @@ final class GameSettingsOverlay {
     void releaseTouchKeys(){
         for(TouchKey key:touchKeys)key.release(true);
     }
-    private boolean touch(MotionEvent event){
-        switch(event.getActionMasked()){
-            case MotionEvent.ACTION_DOWN:
-                ball.animate().cancel();downX=event.getRawX();downY=event.getRawY();
-                startX=ball.getX();startY=ball.getY();dragging=false;ball.setAlpha(1);return true;
-            case MotionEvent.ACTION_MOVE:
-                float dx=event.getRawX()-downX,dy=event.getRawY()-downY;
-                if(Math.hypot(dx,dy)>ViewConfiguration.get(activity).getScaledTouchSlop())dragging=true;
-                if(dragging){
-                    ball.setX(Math.max(0,Math.min(layer.getWidth()-size,startX+dx)));
-                    ball.setY(Math.max(0,Math.min(layer.getHeight()-size,startY+dy)));
-                }
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                boolean clicked=!dragging&&event.getActionMasked()==MotionEvent.ACTION_UP;
-                if(dragging){
-                    right=ball.getX()+size/2f>=layer.getWidth()/2f;
-                    fraction=ball.getY()/Math.max(1,layer.getHeight()-size);
-                    preferences.edit().putBoolean("right",right).putFloat("position",fraction).apply();
-                }
-                dragging=false;snap(true);if(clicked)ball.performClick();return true;
-            default:return false;
-        }
-    }
-    private void snap(boolean animate){
-        if(layer.getWidth()<=0||layer.getHeight()<=0)return;
-        float x=right?layer.getWidth()-size+Ui.dp(activity,8):-Ui.dp(activity,8);
-        float y=Math.max(0,Math.min(1,fraction))*Math.max(0,layer.getHeight()-size);
-        if(animate)ball.animate().x(x).y(y).alpha(.68f).setDuration(180).start();
-        else{ball.setX(x);ball.setY(y);}
-    }
     private static String modeLabel(String mode){
         return mode.equals("online")?"在线翻译已开启":mode.equals("local")?"本地汉化":
             mode.equals("original")?"日语原文":"自动";
     }
     private void row(LinearLayout parent,String title,Runnable action){
+        row(parent,title,action,false);
+    }
+    /**
+     * Adds one drawer row.
+     *
+     * All rows share the geometry from {@link Ui#actionRow}, so the column
+     * keeps a single rhythm; {@code emphasized} is reserved for the in-game
+     * right-click entry, which is the action players reach for most often.
+     */
+    private void row(LinearLayout parent,String title,Runnable action,boolean emphasized){
         Ui.Colors colors=Ui.colors(activity);
-        TextView button=Ui.button(activity,title,colors,false);
+        TextView button=Ui.actionRow(activity,title,colors,emphasized);
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
-        params.setMargins(0,Ui.dp(activity,10),0,0);parent.addView(button,params);
+        params.setMargins(0,Ui.dp(activity,8),0,0);parent.addView(button,params);
         button.setOnClickListener(v->action.run());
     }
     private void changed(){
@@ -243,17 +216,41 @@ final class GameSettingsOverlay {
             .setMessage("本地汉化与原文使用不同的脚本和存档。设置已保存，返回游戏库后重新进入即可应用。")
             .setNegativeButton("继续当前游戏",null)
             .setPositiveButton("返回游戏库",(d,w)->activity.requestExit()).show();
-        if(drawer!=null){status.removeCallbacks(update);update.run();}
+        if(railContainer!=null&&status!=null){status.removeCallbacks(update);update.run();}
     }
+    /**
+     * Opens the rail.
+     *
+     * The rail is built inside the overlay layer instead of a Dialog so it can
+     * slide in from the screen edge, and so a secondary-button press anywhere
+     * in the game can open it without first handing focus to another window.
+     * The dimmed backdrop behind the rail is the tap-outside-to-close target,
+     * and the rail width is capped so a strip of it always stays visible.
+     */
     void show(){
-        if(closed||drawer!=null||activity.isFinishing())return;
+        if(closed||railContainer!=null||activity.isFinishing())return;
         activity.releaseGameKeys();
         Ui.Colors colors=Ui.colors(activity);
-        drawer=new Dialog(activity);drawer.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        ScrollView scroll=new ScrollView(activity);
+        FrameLayout container=new FrameLayout(activity);
+        container.setFocusable(false);
+        container.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
+        View scrim=new View(activity);
+        scrim.setBackgroundColor(0x99000000);
+        scrim.setOnClickListener(v->dismiss());
+        container.addView(scrim,new FrameLayout.LayoutParams(-1,-1));
+
+        ScrollView rail=new ScrollView(activity);
+        rail.setFillViewport(true);
+        rail.setClickable(true);
+        if(android.os.Build.VERSION.SDK_INT>=28)rail.setAccessibilityPaneTitle("游戏设置");
+        rail.setBackgroundColor(colors.surface);
         LinearLayout panel=new LinearLayout(activity);panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(Ui.dp(activity,22),Ui.dp(activity,22),Ui.dp(activity,22),Ui.dp(activity,26));
-        panel.setBackgroundColor(colors.surface);scroll.addView(panel);
+        int available=layer.getWidth()>0?layer.getWidth():activity.getResources().getDisplayMetrics().widthPixels;
+        int railWidth=Ui.drawerWidth(activity,available);
+        int side=Ui.panelPadding(activity,railWidth);
+        panel.setPadding(side,Ui.dp(activity,22),side,Ui.dp(activity,26));
+        rail.addView(panel);
         TextView title=Ui.text(activity,"游戏设置",23,colors.ink,true);Ui.heading(title);panel.addView(title);
         status=Ui.text(activity,"",14,colors.muted,false);
         status.setPadding(0,Ui.dp(activity,12),0,Ui.dp(activity,8));panel.addView(status);
@@ -285,7 +282,7 @@ final class GameSettingsOverlay {
             row(panel,"游戏内设置",()->{dismiss();activity.openWindowMenu(99);});
         }
         row(panel,narcissuPspShortcuts?"返回／游戏菜单（右键）":"返回上一层（右键）",
-            ()->{dismiss();activity.openOriginalMenu();});
+            ()->{dismiss();activity.openOriginalMenu();},true);
         row(panel,"发送 Esc（部分游戏返回）",()->{dismiss();activity.sendGameKey(27);});
         row(panel,"确认当前选项（回车）",()->{dismiss();activity.sendGameKey(13);});
         if(!narcissuPspShortcuts){
@@ -294,29 +291,47 @@ final class GameSettingsOverlay {
         }
         row(panel,"返回游戏",this::dismiss);
         row(panel,"退出到游戏库",()->{dismiss();activity.requestExit();});
-        drawer.setContentView(scroll);
-        drawer.setOnDismissListener(d->{if(status!=null)status.removeCallbacks(update);drawer=null;});
-        drawer.show();
-        Window window=drawer.getWindow();
-        if(window!=null){
-            window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            window.setDimAmount(.35f);window.setGravity(right?Gravity.RIGHT:Gravity.LEFT);
-            window.setLayout(Math.min(Ui.dp(activity,340),activity.getResources().getDisplayMetrics().widthPixels),
-                ViewGroup.LayoutParams.MATCH_PARENT);
-            window.setWindowAnimations(android.R.style.Animation_Dialog);
-        }
+
+        container.addView(rail,new FrameLayout.LayoutParams(railWidth,-1,Gravity.END));
+        layer.addView(container,new FrameLayout.LayoutParams(-1,-1));
+        railContainer=container;railPanel=rail;railScrim=scrim;closing=false;
+        // Width is only known after the first layout pass, so start the slide
+        // once the rail has been measured.
+        rail.post(()->{if(railContainer==container)Ui.animateRailIn(rail,scrim,true);});
         update.run();
     }
+    /**
+     * Closes the rail.
+     *
+     * Returns true when a rail was open, so the back key can tell "close the
+     * rail" apart from "go back in the game". A dismiss during the closing
+     * animation is ignored rather than replayed.
+     */
     boolean dismiss(){
-        if(drawer==null)return false;
-        drawer.dismiss();return true;
+        if(railContainer==null)return false;
+        if(closing)return true;
+        closing=true;
+        if(status!=null)status.removeCallbacks(update);
+        final FrameLayout container=railContainer;
+        final View rail=railPanel,scrim=railScrim;
+        Ui.animateRailOut(container,rail,scrim,true,()->{
+            if(railContainer==container){
+                railContainer=null;railPanel=null;railScrim=null;status=null;
+            }
+            closing=false;
+        });
+        return true;
     }
-    boolean isShowing(){return drawer!=null;}
+    boolean isShowing(){return railContainer!=null;}
     void pausePerformanceMonitor(){if(performanceMonitor!=null)performanceMonitor.pause();}
     void resumePerformanceMonitor(){if(performanceMonitor!=null)performanceMonitor.resume();}
     void close(){
-        closed=true;releaseTouchKeys();dismiss();worker.shutdownNow();
+        closed=true;releaseTouchKeys();worker.shutdownNow();
+        if(railContainer!=null){
+            if(railContainer.getParent()instanceof ViewGroup)
+                ((ViewGroup)railContainer.getParent()).removeView(railContainer);
+            railContainer=null;railPanel=null;railScrim=null;status=null;
+        }
         if(performanceMonitor!=null){performanceMonitor.close();performanceMonitor=null;}
         if(layer.getParent()instanceof ViewGroup)((ViewGroup)layer.getParent()).removeView(layer);
     }

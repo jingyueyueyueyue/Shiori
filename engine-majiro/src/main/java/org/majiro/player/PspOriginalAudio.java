@@ -86,8 +86,8 @@ final class PspOriginalAudio {
     static void setDataSource(MediaPlayer player,String path) throws Exception {
         File original=new File(path);Info details=info(original);
         if(details==null){player.setDataSource(path);return;}
-        if(!original.getName().matches("[0-9a-f]{64}\\.[a-z0-9]{1,8}"))
-            throw new IOException("original CRI audio requires a verified content cache path");
+        if(!MediaCache.cacheName(original.getName()))
+            throw new IOException("original CRI audio requires a materialized media path");
         StreamSource source=new StreamSource(original,details);
         try {
             player.setDataSource(source);
@@ -156,12 +156,13 @@ final class PspOriginalAudio {
     static synchronized String playbackFile(String path,Set<String> protectedPaths) throws Exception {
         File original=new File(path);Info details=info(original);
         if(details==null)return path;
-        if(!original.getName().matches("[0-9a-f]{64}\\.[a-z0-9]{1,8}"))
-            throw new IOException("original CRI audio requires a verified content cache path");
+        if(!MediaCache.cacheName(original.getName()))
+            throw new IOException("original CRI audio requires a materialized media path");
         File directory=new File(original.getParentFile().getParentFile(),"original-pcm");
         if(!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory())
             throw new IOException("cannot create original audio cache");
-        File destination=new File(directory,original.getName().substring(0,64)+".wav");
+        String sourceName=original.getName();
+        File destination=new File(directory,sourceName.substring(0,sourceName.lastIndexOf('.'))+".wav");
         if(!validPcm(destination,details)) {
             // vgmstream uses the actual codec suffix when recognizing the file.
             File input=Files.createTempFile(directory.toPath(),"source-",details.extension).toFile();
@@ -173,7 +174,6 @@ final class PspOriginalAudio {
                 loadDecoder();
                 if(decodeNative(input.getAbsolutePath(),pending.getAbsolutePath())!=0 || !validPcm(pending,details))
                     throw new IOException("original CRI decoder failed: "+original.getName());
-                try(RandomAccessFile output=new RandomAccessFile(pending,"rw")){output.getFD().sync();}
                 Files.move(pending.toPath(),destination.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
             } finally {Files.deleteIfExists(input.toPath());Files.deleteIfExists(pending.toPath());}
         }
@@ -183,7 +183,6 @@ final class PspOriginalAudio {
         return destination.getAbsolutePath();
     }
     static void trim(File cacheRoot,Set<String> protectedPaths) {
-        trimDirectory(new File(cacheRoot,"media"),protectedPaths);
         trimDirectory(new File(cacheRoot,"original-pcm"),protectedPaths);
     }
     private static void trimDirectory(File directory,Set<String> keep) {
@@ -199,7 +198,7 @@ final class PspOriginalAudio {
         for(File f:files) {
             if(bytes<=BUDGET)break;
             // Never remove temporary publications or a current/next transport.
-            if(!f.isFile() || !f.getName().matches("[0-9a-f]{64}\\.[a-z0-9]{1,8}") ||
+            if(!f.isFile() || !MediaCache.cacheName(f.getName()) ||
                keep.contains(f.getAbsolutePath()))continue;
             long size=f.length();if(f.delete())bytes-=size;
         }
