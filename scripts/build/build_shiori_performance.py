@@ -130,7 +130,8 @@ def main():
         pairs += [(path,app/"engine-majiro/src/main/assets/runtime"/path.name) for path in runtime_sources]
         pairs += [(source / "player/android/src/org/majiro/player" / name,
                    app / "engine-majiro/src/main/java/org/majiro/player" / name)
-                  for name in ("RenderMemoryPolicy.java", "GlyphCache.java", "GlyphScratch.java", "EngineFeatures.java",
+                  for name in ("RenderMemoryPolicy.java", "GlyphCache.java", "GlyphScratch.java", "GlyphCell.java",
+                               "GlyphRasterizer.java", "EngineFeatures.java",
                                "SaveObjectCatalog.java", "SaveChunkIO.java", "SaveMigration.java", "PspSavedataStore.java", "PcFontPatch.java", "PcFontCodec.java", "PcFontTypography.java", "PatchManifest.java",
                                "MovieTextures.java", "MovieReceipts.java", "MovieFrame.java", "MovieFramePool.java", "MovieFramePixels.java",
                                "PspDisplayClock.java", "PspDisplaySamples.java",
@@ -140,7 +141,7 @@ def main():
         # GameBridge has target-specific Android compatibility guards. Verify
         # its integration without replacing it with the standalone variant.
         bridge = (app / "engine-majiro/src/main/java/org/majiro/player/GameBridge.java").read_text(encoding="utf8")
-        for token in ("imageCacheBudgetBytes(int width,int height)", "GlyphScratch.acquire", "RenderMemoryPolicy.glyphEntries",
+        for token in ("imageCacheBudgetBytes(int width,int height)", "GlyphRasterizer.render", "RenderMemoryPolicy.glyphEntries",
                       "PcFontPatch.parse(readRootFile(\"hook.ini\"))", "pcFont.codec.convert",
                       "message=displayPcFontText(message)", "resolvedFace=resolvePcFontFace(resolvedFace)",
                       "movieSharedFrame()", "movieCpuFrame()", "int[] pspDisplaySnapshot()",
@@ -210,7 +211,8 @@ def main():
                            cwd=app, stdout=stream, stderr=subprocess.STDOUT, check=True)
         report['shiori_stage2_media_preflight'] = json.loads(
             (ROOT / 'reports/shiori_stage2_media_integration_tests.json').read_text(encoding='utf8'))
-        for name in ('test_pixel_checkpoint_stream', 'test_host_load_atomicity',
+        for name in ('test_shiori_runtime_boot', 'test_emulator_glyph_contract',
+                     'test_pixel_checkpoint_stream', 'test_host_load_atomicity',
                      'test_player_readmark_owners', 'test_lua_vm_save_scheduling_20261210',
                      'test_area_keyboard_defaults', 'test_emulator_sdl_input',
                      'test_runtime_performance', 'test_android_event_wait', 'test_present_pipeline',
@@ -258,6 +260,12 @@ def main():
             with zipfile.ZipFile(apk) as package:
                 if package.read("lib/arm64-v8a/libmajiro_game.so")!=stripped.read_bytes():
                     raise RuntimeError("Packaged native library differs from the verified stripped build")
+                expected = sorted("assets/runtime/" + path.name for path in runtime_sources)
+                packaged = sorted(name for name in package.namelist()
+                                  if name.startswith("assets/runtime/") and name.endswith(".lua"))
+                if packaged != expected:
+                    raise RuntimeError("Majiro runtime list differs from the source manifest: "
+                                       + repr(sorted(set(packaged) ^ set(expected))))
                 for path in runtime_sources:
                     if package.read("assets/runtime/"+path.name)!=path.read_bytes():
                         raise RuntimeError("Packaged runtime differs: "+path.name)

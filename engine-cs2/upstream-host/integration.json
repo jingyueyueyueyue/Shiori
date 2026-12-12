@@ -1,24 +1,24 @@
 {
   "status": "synced",
-  "apk_sha256": "86668726a35419596c368fb26342f4239e8e2e8f5bb976fb6c0a3a88015da9e3",
+  "apk_sha256": "acf40c5049ba1d8d6a7894f8d62a518d49a14f111c408481897b643bc79bb15d",
   "host_source_hashes": {
-    "android/app/src/main/java/org/catsystem2/player/HostWire.java": "f04d0275d2aa36ff256c4b90f6afc6f7abd1335d7ebd588879c9a31fffe414e4",
-    "android/app/src/main/cpp/bridge.c": "b125fd6d1751ddb5c6ef9632e767bc889831e8fc7d1748abd5ffe37d7137f16d",
-    "android/app/src/main/cpp/cs2_android_ffi.h": "e5db59b3d6ca1e1e9fe741c6e208e81965b72187c189368b7efa0e9b26351941",
+    "android/app/src/main/java/org/catsystem2/player/HostWire.java": "d5d28753024455186db28f5dc1c21ac19377712abf8f8404661ce81a568d7dbd",
+    "android/app/src/main/cpp/bridge.c": "fc9ae2d0b0859589df877f8e0071ef7e1e7bcf55d77e6f4cd4dff40e09c32197",
+    "android/app/src/main/cpp/cs2_android_ffi.h": "9f78a9adb2a03e4686200c627ef0ea8b20cacee7d6a8302fd9d4df4ee6ed6ef8",
     "android/app/src/main/cpp/cs2_host_abi.h": "6581dced7d33aeadda7efb36bc105a77d28abde9ac72c363b9c61dd5af26042a",
-    "android/host_wire_schema.json": "88198a3bd178a5bb750c1959e4f3913e30c99d2e2b02b1a1b99ac000b01fe239",
+    "android/host_wire_schema.json": "19178fb113a5e3e623b6228739e33c167df1902a32fe73e4950efda4f12c8404",
     "android/app/src/main/java/org/catsystem2/player/AndroidTweetHost.java": "d6adbea5484f778b50b027ce422421694b5db94306e6eae1f162600c472085ac",
     "android/app/src/main/java/org/catsystem2/player/GameLibrary.java": "d3b2771b333f5704b029b98343824acfd1f5764bd0cef6174bcb519d95cc1125",
     "android/app/src/main/java/org/catsystem2/player/TweetActivity.java": "673c30cd15613e88b12acc6502a74d097580f60e63d00d358cd96f8c663d639d",
-    "android/app/src/main/java/org/catsystem2/player/PlayerEngineActivity.java": "f6a00a9f4ae22e62aeedcf33a721045704e6dbf4a5218dc30d0d86e6a1b77090",
-    "android/app/src/main/kotlin/org/catsystem2/player/PlayerActivity.kt": "fb0172bce3bce70192c67c37c458d765edd313d966ba992c3f13a3f5c378d033"
+    "android/app/src/main/java/org/catsystem2/player/PlayerEngineActivity.java": "4cff01d3cbe236be77e245524df12cc2bbd23f144d321a25d097f13c41d335eb",
+    "android/app/src/main/kotlin/org/catsystem2/player/PlayerActivity.kt": "a91c5303a5edbd6e09d56e6193581780b16a2affddb5a555f6bd5028f12eabc1"
   },
   "payload_sha256": {
     "lib/arm64-v8a/libavcodec.so": "1cbffe75de7cd2b143c64c52676e39040f3a6b72257b513385138fe1d6cec403",
     "lib/arm64-v8a/libavformat.so": "31ac32a2664ec02a085db8d36e94beee23ca5bc37664fdebf49a27eb26d65094",
     "lib/arm64-v8a/libavutil.so": "b1da0c467b45af27f70624f17993e470d894b7a99de8c2bdd006c8edbaeb945a",
-    "lib/arm64-v8a/libcs2_android.so": "4d6a0d6caa1ac7a47e6de37d44dc70c70d2b76e0818ac70e94ad1cea8ec177d6",
-    "lib/arm64-v8a/libcs2_android_bridge.so": "dc8d5dadf13a3b8e43d34e154f5492edbcc86d26aeacc043eaf304a2249d4a7c",
+    "lib/arm64-v8a/libcs2_android.so": "8fb2e377a54d7db9695f01b3e458bf7e161769e72c31e191abbe7dc1462f55c7",
+    "lib/arm64-v8a/libcs2_android_bridge.so": "d1c5c6d89bdf45ccb2945cf6c803335721a2c9218cd9cb2229273f4c2bf853f6",
     "lib/arm64-v8a/libcs2_media.so": "aadcf243d0a7fe1d1c5684517d9db225130362a275f9b772bd5e391aa004f723",
     "lib/arm64-v8a/libswresample.so": "d8f933d4303d10c26c1c61f9cb21354c0a1005dffa8f0c67af50807f68de61b2",
     "lib/arm64-v8a/libswscale.so": "eda08df9d592af7cb0d68a807b08ee0d4539a862664a320cb4f7e4b7959cccbe",
@@ -36,16 +36,16 @@
     "assets/third-party/wgpu-hal-LICENSE.MIT.txt": "dc0d97139e8205818c703741c7be7cb3b96888bd5917b8d6fc6133731e403c21"
   },
   "integrated_host_sha256": {
-    "java/org/catsystem2/player/HostWire.java": "f04d0275d2aa36ff256c4b90f6afc6f7abd1335d7ebd588879c9a31fffe414e4",
-    "cpp/bridge.c": "b125fd6d1751ddb5c6ef9632e767bc889831e8fc7d1748abd5ffe37d7137f16d",
-    "cpp/cs2_android_ffi.h": "e5db59b3d6ca1e1e9fe741c6e208e81965b72187c189368b7efa0e9b26351941",
+    "java/org/catsystem2/player/HostWire.java": "d5d28753024455186db28f5dc1c21ac19377712abf8f8404661ce81a568d7dbd",
+    "cpp/bridge.c": "fc9ae2d0b0859589df877f8e0071ef7e1e7bcf55d77e6f4cd4dff40e09c32197",
+    "cpp/cs2_android_ffi.h": "9f78a9adb2a03e4686200c627ef0ea8b20cacee7d6a8302fd9d4df4ee6ed6ef8",
     "cpp/cs2_host_abi.h": "6581dced7d33aeadda7efb36bc105a77d28abde9ac72c363b9c61dd5af26042a",
-    "cpp/host_wire_schema.json": "88198a3bd178a5bb750c1959e4f3913e30c99d2e2b02b1a1b99ac000b01fe239",
+    "cpp/host_wire_schema.json": "19178fb113a5e3e623b6228739e33c167df1902a32fe73e4950efda4f12c8404",
     "java/org/catsystem2/player/AndroidTweetHost.java": "d6adbea5484f778b50b027ce422421694b5db94306e6eae1f162600c472085ac",
     "java/org/catsystem2/player/GameLibrary.java": "d3b2771b333f5704b029b98343824acfd1f5764bd0cef6174bcb519d95cc1125",
     "java/org/catsystem2/player/TweetActivity.java": "673c30cd15613e88b12acc6502a74d097580f60e63d00d358cd96f8c663d639d",
-    "java/org/catsystem2/player/PlayerEngineActivity.java": "287a6746f989da741af7a204559791fa83d5094c493295bdd2a54894b86abbfc",
-    "kotlin/org/catsystem2/player/PlayerActivity.kt": "050c3987ce3a35ae10e8127e781e7bbe3df2bc9f79c3e174dab6da40af13190e"
+    "java/org/catsystem2/player/PlayerEngineActivity.java": "b4efb3759cbc7833f67b30ef9f6d64109032193d91bcbb7f711094591de23535",
+    "kotlin/org/catsystem2/player/PlayerActivity.kt": "d809172ce6794fa17758e30719c6b4c257e990ea1d587c4b486275403d5b8fd2"
   },
   "libraries": [
     {
@@ -62,11 +62,11 @@
     },
     {
       "name": "libcs2_android.so",
-      "bytes": 26231224
+      "bytes": 26339512
     },
     {
       "name": "libcs2_android_bridge.so",
-      "bytes": 55648
+      "bytes": 56496
     },
     {
       "name": "libcs2_media.so",
@@ -84,8 +84,8 @@
   "external_launch_and_shared_hud_preserved": true,
   "native_payload_direct_byte_equal": true,
   "build_provenance": {
-    "source_sha256": "3fa070066183450d0ee633503a948512bec93eb3fea53e74aad1fc5f394d8da2",
-    "source_commit": "28431746f466c052017aae19b16d409168da9922",
+    "source_sha256": "27484319ddd6d7eb0f079ebfaf184021643f0db7900f9a67b48386c7169ebe88",
+    "source_commit": "c31261284e00d8e5ba75b4f51afde7a1eb4d3029",
     "source_consistent": true
   }
 }
