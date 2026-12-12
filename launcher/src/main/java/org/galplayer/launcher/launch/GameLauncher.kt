@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import androidx.compose.ui.graphics.toArgb
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -11,21 +13,26 @@ import android.os.storage.StorageManager
 import android.provider.Settings
 import org.catsystem2.player.PlayerEngineActivity
 import org.galplayer.launcher.data.LauncherStore
+import org.galplayer.launcher.data.SaveLocations
+import org.galplayer.launcher.data.GameIdentity
 import org.galplayer.launcher.model.EngineType
 import org.galplayer.launcher.model.GameEntry
 import org.galplayer.launcher.model.GlobalSettings
 import org.galplayer.launcher.model.LaunchOutcome
 import org.galplayer.launcher.model.TextMode
+import org.galplayer.launcher.model.ThemeMode
+import org.galplayer.launcher.ui.launcherColors
 import org.majiro.player.GameActivity
 import java.io.File
 
 class GameLauncher(private val context: Context, private val store: LauncherStore) {
     private val appContext = context.applicationContext
 
-    fun hasStorageAccess(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    fun hasStorageAccess(write: Boolean = false): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         Environment.isExternalStorageManager()
     } else {
-        appContext.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        val permission = if (write) Manifest.permission.WRITE_EXTERNAL_STORAGE else Manifest.permission.READ_EXTERNAL_STORAGE
+        appContext.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     }
 
     fun storagePermissionIntent(): Intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -39,10 +46,51 @@ class GameLauncher(private val context: Context, private val store: LauncherStor
         return try {
             val textMode = if (game.settings.textMode == TextMode.FOLLOW_GLOBAL) settings.textMode else game.settings.textMode
             val isolated = game.settings.isolated && (settings.advanced || org.galplayer.launcher.BuildConfig.DEBUG)
+            val external = game.settings.gameFolderSaves && !isolated
+            if (external && !hasStorageAccess(write = true)) return LaunchOutcome.StoragePermissionRequired
             val intent = when (game.engine) {
                 EngineType.MAJIRO -> majiroIntent(game, settings, textMode, isolated)
-                EngineType.CATSYSTEM2 -> cs2Intent(game, settings, textMode, isolated) ?: return LaunchOutcome.StoragePermissionRequired
+                EngineType.CATSYSTEM2 -> cs2Intent(game, textMode, isolated) ?: return LaunchOutcome.StoragePermissionRequired
             }
+            if (!isolated) {
+                val internal = internalSaves(game)
+                if (game.engine == EngineType.MAJIRO && hasStorageAccess() &&
+                    (external || internal.list()?.any { it.endsWith(".sav", true) } == true)) {
+                    intent.putExtra("majiro_pc_game", resolveLocalDirectory(game.treeUri, game.documentId).absolutePath)
+                }
+                if (external || File(internal, ".shiori-transfer").exists()) {
+                    val locations = if (external) saveLocations(game) else SaveLocations(internal, internal, game.engine)
+                    locations.recoverSelected(external)
+                    if (external) {
+                        val directory = locations.external
+                        require(directory.isDirectory || directory.mkdirs()) { "无法创建游戏存档目录" }
+                        require(directory.canWrite()) { "游戏存档目录不可写，请检查存储权限" }
+                        if (game.engine == EngineType.CATSYSTEM2) {
+                            intent.putExtra(PlayerEngineActivity.EXTRA_SAVES_PATH, directory.absolutePath)
+                        } else {
+                            intent.putExtra("majiro_save_base", directory.absolutePath)
+                        }
+                    }
+                }
+            }
+            intent.putExtra("save_location", when {
+                isolated -> "隔离存档"
+                external -> "游戏文件夹"
+                else -> "应用内部"
+            })
+            val dark = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> appContext.resources.configuration.uiMode and
+                    Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+            }
+            val colors = launcherColors(dark, settings.themePalette)
+            intent.putExtra("control_colors", intArrayOf(
+                colors.surface.toArgb(), colors.surfaceVariant.toArgb(), colors.onSurface.toArgb(),
+                colors.primary.toArgb(), colors.onPrimary.toArgb(),
+            ))
+            intent.putExtra("override_touch_keys", game.settings.touchKeys ?: settings.touchKeys)
+            intent.putExtra(PlayerEngineActivity.EXTRA_HUD_ENABLED, game.settings.hudEnabled ?: settings.performanceHud)
             appContext.startActivity(intent)
             store.updateGame(game.id) { it.copy(lastPlayed = System.currentTimeMillis(), available = true) }
             LaunchOutcome.Dispatched
@@ -51,15 +99,37 @@ class GameLauncher(private val context: Context, private val store: LauncherStor
         }
     }
 
+    private fun internalSaves(game: GameEntry): File {
+        require(game.id.matches(Regex("[0-9a-f]{64}"))) { "游戏标识无效" }
+        if (game.engine == EngineType.CATSYSTEM2) return File(appContext.filesDir, "saves/${game.id}").canonicalFile
+        // GameBridge retains the first standalone identity even after a parent tree is granted.
+        val tree = Uri.parse(game.treeUri)
+        val stable = GameIdentity.digest("${tree.authority}\n${game.documentId}").take(24)
+        val roots = appContext.getSharedPreferences("game-save-roots", Context.MODE_MULTI_PROCESS)
+        val recorded = roots.getString(stable, null)?.takeIf { it.matches(Regex("[a-f0-9]{24}")) }
+        val games = File(appContext.filesDir, "games").canonicalFile
+        if (recorded != null) return File(games, recorded)
+        val original = if (android.provider.DocumentsContract.getTreeDocumentId(tree) == game.documentId)
+            game.treeUri else "${game.treeUri}\n${game.documentId}"
+        val candidate = GameIdentity.digest(original).take(24)
+        return File(games, if (File(games, candidate).isDirectory) candidate else stable)
+    }
+
+    fun saveLocations(game: GameEntry): SaveLocations {
+        require(hasStorageAccess(write = true)) { "请先授予文件访问权限" }
+        val root = resolveLocalDirectory(game.treeUri, game.documentId)
+        val text = game.settings.textMode.takeUnless { it == TextMode.FOLLOW_GLOBAL } ?: store.settings.value.textMode
+        val external = SaveLocations.gameDirectory(root, game.engine, text == TextMode.LOCAL)
+        return SaveLocations(internalSaves(game), external, game.engine)
+    }
+
     private fun majiroIntent(game: GameEntry, settings: GlobalSettings, textMode: TextMode, isolated: Boolean): Intent =
         Intent(appContext, GameActivity::class.java).apply {
             putExtra("game_tree", game.treeUri)
             putExtra("game_root", game.documentId)
             putExtra("game_title", game.displayTitle)
             putExtra("override_text_mode", if (textMode == TextMode.FOLLOW_GLOBAL) TextMode.AUTO.id else textMode.id)
-            putExtra("override_touch_keys", game.settings.touchKeys ?: settings.touchKeys)
             putExtra("override_font_quality", if (game.settings.highQualityFont ?: settings.highQualityFont) 1 else 0)
-            putExtra(PlayerEngineActivity.EXTRA_HUD_ENABLED, game.settings.hudEnabled ?: settings.performanceHud)
             data = Uri.parse(game.treeUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             if (isolated) {
@@ -68,7 +138,7 @@ class GameLauncher(private val context: Context, private val store: LauncherStor
             }
         }
 
-    private fun cs2Intent(game: GameEntry, settings: GlobalSettings, textMode: TextMode, isolated: Boolean): Intent? {
+    private fun cs2Intent(game: GameEntry, textMode: TextMode, isolated: Boolean): Intent? {
         if (!hasStorageAccess()) return null
         val gameDirectory = resolveLocalDirectory(game.treeUri, game.documentId)
         val saves = File(appContext.filesDir, "saves/${game.id}")
@@ -83,7 +153,6 @@ class GameLauncher(private val context: Context, private val store: LauncherStor
             putExtra(PlayerEngineActivity.EXTRA_GAME_TITLE, game.displayTitle)
             putExtra(PlayerEngineActivity.EXTRA_LANGUAGE, language)
             putExtra(PlayerEngineActivity.EXTRA_ISOLATED, isolated)
-            putExtra(PlayerEngineActivity.EXTRA_HUD_ENABLED, game.settings.hudEnabled ?: settings.performanceHud)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }

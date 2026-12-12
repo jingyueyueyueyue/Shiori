@@ -18,6 +18,8 @@ data class TranslationSnapshot(
     val model: String = "",
     val contextLines: Int = 20,
     val models: List<String> = emptyList(),
+    val modelSource: String? = null,
+    val fetching: Boolean = false,
 )
 
 class TranslationController(context: Context) {

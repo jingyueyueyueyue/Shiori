@@ -11,6 +11,7 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import org.libsdl.app.SDLActivity;
+import org.galplayer.controls.GameControls;
 import android.view.WindowManager;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -47,43 +48,34 @@ public final class GameActivity extends SDLActivity {
         }
     }
     @Override public void onBackPressed(){requestGameBack();}
-    /**
-     * Secondary mouse button opens or closes the in-game rail.
-     *
-     * Both press and release are consumed so the game never sees a stray
-     * right-click, and a press while the rail is already open closes it again
-     * instead of stacking a second rail.
-     */
+    private final GameControls.SecondaryButton secondary = new GameControls.SecondaryButton();
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
-        if(settingsOverlay!=null&&event.isFromSource(InputDevice.SOURCE_MOUSE)
-                &&event.getActionButton()==MotionEvent.BUTTON_SECONDARY){
-            if(event.getActionMasked()==MotionEvent.ACTION_BUTTON_PRESS)toggleSettingsRail();
-            if(event.getActionMasked()==MotionEvent.ACTION_BUTTON_PRESS
-                    ||event.getActionMasked()==MotionEvent.ACTION_BUTTON_RELEASE)return true;
-        }
+        if(settingsOverlay!=null && secondary.handle(event,this::requestGameBack))return true;
         return super.dispatchGenericMotionEvent(event);
     }
-    /** Opens the rail, or closes it when it is already showing. */
-    private void toggleSettingsRail(){
-        if(settingsOverlay==null||destroyed||isFinishing()||exitRequested||exitDialog!=null)return;
-        if(!settingsOverlay.dismiss())settingsOverlay.show();
-    }
     @Override public boolean dispatchTouchEvent(MotionEvent event){
-        if(settingsOverlay!=null&&event.isFromSource(InputDevice.SOURCE_MOUSE)
-                &&(event.getButtonState()&MotionEvent.BUTTON_SECONDARY)!=0
-                &&(event.getButtonState()&MotionEvent.BUTTON_PRIMARY)==0){
-            // A secondary press arrives as a touch event too; opening here
-            // keeps the rail reachable even when the generic motion route is
-            // not delivered for this pointer.
-            if(event.getActionMasked()==MotionEvent.ACTION_DOWN)toggleSettingsRail();
-            return true;
-        }
+        if(settingsOverlay!=null && secondary.handle(event,this::requestGameBack))return true;
         return super.dispatchTouchEvent(event);
+    }
+    boolean isFullscreen(){return mFullscreenModeActive;}
+    void applyBars(boolean fullscreen,boolean hideStatus){
+        // SDL's visibility listener also uses this state to re-hide the bars.
+        mFullscreenModeActive=fullscreen;
+        if(!fullscreen)getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        GameControls.applyBars(this,fullscreen,hideStatus);
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event){
         if(event.getKeyCode()==KeyEvent.KEYCODE_BACK){
             if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())requestGameBack();
             return true;
+        }
+        if(settingsOverlay!=null && settingsOverlay.isShowing()
+                && event.getDeviceId()!=TOUCH_KEYBOARD_DEVICE){
+            if(event.getKeyCode()==KeyEvent.KEYCODE_ESCAPE){
+                if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())requestGameBack();
+                return true;
+            }
+            return getWindow().superDispatchKeyEvent(event)||gameKeyboardKey(event)!=0;
         }
         // A cancelled release may no longer carry its original input source.
         final Integer held=event.getAction()==KeyEvent.ACTION_UP?keyboardKeys.get(keyboardOwner(event)):null;
@@ -146,8 +138,16 @@ public final class GameActivity extends SDLActivity {
     }
     void releaseGameKeys(){
         if(settingsOverlay!=null)settingsOverlay.releaseTouchKeys();
-        for(int key:new HashSet<>(keyboardKeys.values()))onNativeKeyUp(key);
-        keyboardKeys.clear();
+        releaseKeyboardKeys();
+    }
+    void releaseKeyboardKeys(){
+        HashSet<Integer> released=new HashSet<>();
+        keyboardKeys.entrySet().removeIf(entry -> {
+            if((int)(entry.getKey()>>32)==TOUCH_KEYBOARD_DEVICE)return false;
+            released.add(entry.getValue());
+            return true;
+        });
+        for(int key:released)if(!keyboardKeys.containsValue(key))onNativeKeyUp(key);
     }
     private void releaseKeyboardDevice(int device){
         HashSet<Integer> released=new HashSet<>();
@@ -158,21 +158,11 @@ public final class GameActivity extends SDLActivity {
         }
         for(int key:released)if(!keyboardKeys.containsValue(key))onNativeKeyUp(key);
     }
-    /**
-     * Back key handling.
-     *
-     * With the rail open the key closes it. With the rail closed it opens the
-     * rail, matching CatSystem2: the floating ball that used to open the rail
-     * is gone, so the back key is now the touch-screen route into the same
-     * menu. "返回上一层（右键）" inside the rail still performs the original
-     * in-game back action, so nothing the key used to do is lost.
-     */
     void requestGameBack(){
         if(Looper.myLooper()!=Looper.getMainLooper()){runOnUiThread(this::requestGameBack);return;}
         if(destroyed||isFinishing()||exitRequested||exitDialog!=null)return;
-        if(settingsOverlay!=null&&(settingsOverlay.dismiss()||settingsOverlay.isShowing()))return;
-        if(settingsOverlay!=null){settingsOverlay.show();return;}
-        GameBridge.requestOriginalMenu();
+        if(settingsOverlay!=null)settingsOverlay.back();
+        else GameBridge.requestOriginalMenu();
     }
     void sendGameKey(int key){
         if(destroyed||isFinishing()||exitRequested||exitDialog!=null)return;
@@ -188,7 +178,7 @@ public final class GameActivity extends SDLActivity {
         if(destroyed||isFinishing()||exitRequested||exitDialog!=null)return;
         releaseGameKeys();
         exitDialog=new AlertDialog.Builder(this)
-            .setTitle("是否退出当前游戏？")
+            .setTitle("退出当前游戏？")
             .setMessage(getIntent().getBooleanExtra("standalone_game",false)?"退出后返回桌面。":"退出后返回游戏库。")
             .setNegativeButton("取消",(dialog,which)->{})
             .setPositiveButton("退出",(dialog,which)->{
@@ -261,8 +251,9 @@ public final class GameActivity extends SDLActivity {
     }
     @Override public void onWindowFocusChanged(boolean focused){
         keyboardFocused=focused;
-        if(!focused)releaseGameKeys();
+        if(!focused){secondary.reset();releaseGameKeys();}
         super.onWindowFocusChanged(focused);
+        if(focused && settingsOverlay!=null)settingsOverlay.restoreBars();
         if(focused)GameBridge.requestPresentationRedraw();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){

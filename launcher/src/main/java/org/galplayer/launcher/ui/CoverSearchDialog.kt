@@ -86,12 +86,12 @@ fun CoverSearchDialog(state: CoverSearchState, adultProtection: Boolean, viewMod
                     EmptyState("没有候选封面，换个关键词或编号再试。")
                 }
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier.fillMaxWidth().height(480.dp),
+                    columns = GridCells.Adaptive(88.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
                     horizontalArrangement = Arrangement.spacedBy(Space.md),
                     verticalArrangement = Arrangement.spacedBy(Space.md),
                 ) {
-                    items(state.results, key = { it.url }) { candidate ->
+                    items(state.results.distinctBy { it.url }, key = { it.url }) { candidate ->
                         CoverCandidateCard(candidate, adultProtection, onSelect = { viewModel.selectCover(candidate) })
                     }
                 }
@@ -104,7 +104,8 @@ fun CoverSearchDialog(state: CoverSearchState, adultProtection: Boolean, viewMod
 
 @Composable
 private fun CoverCandidateCard(candidate: CoverCandidate, adultProtection: Boolean, onSelect: () -> Unit) {
-    val image = rememberArtwork(candidate.thumbnailUrl, 500)
+    val protected = adultProtection && candidate.sensitive
+    val image = if (protected && android.os.Build.VERSION.SDK_INT < 31) null else rememberArtwork(candidate.thumbnailUrl, 500)
     Column(
         Modifier
             .clip(MaterialTheme.shapes.medium)
@@ -121,7 +122,7 @@ private fun CoverCandidateCard(candidate: CoverCandidate, adultProtection: Boole
                     Image(
                         image,
                         candidate.title,
-                        Modifier.fillMaxSize().then(if (adultProtection && candidate.sensitive) Modifier.blur(22.dp) else Modifier),
+                        Modifier.fillMaxSize().then(if (protected) Modifier.blur(22.dp) else Modifier),
                         contentScale = ContentScale.Crop,
                     )
                 } else {
@@ -133,7 +134,7 @@ private fun CoverCandidateCard(candidate: CoverCandidate, adultProtection: Boole
                         )
                     }
                 }
-                if (adultProtection && candidate.sensitive) {
+                if (protected) {
                     // Opaque surface: a translucent colour cannot resolve a
                     // content colour, so the label used to render black and
                     // disappeared on a dark blurred cover.

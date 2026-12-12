@@ -23,6 +23,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -34,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -42,11 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.galplayer.launcher.LauncherViewModel
 import org.galplayer.launcher.model.CoverPriority
@@ -75,20 +79,22 @@ fun SettingsScreen(
     onImportFont: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val expanded = LocalConfiguration.current.screenWidthDp >= 840
-    var category by remember { mutableStateOf(SettingsCategory.APPEARANCE) }
+    val expanded = windowSize().width >= 840.dp
+    var category by rememberSaveable { mutableStateOf(SettingsCategory.APPEARANCE) }
     Column(modifier.fillMaxSize().padding(horizontal = PageGutter, vertical = Space.lg)) {
         Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(Space.md))
         if (expanded) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Space.lg)) {
-                Column(Modifier.weight(0.35f), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Column(Modifier.weight(0.35f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                     SettingsCategory.entries.forEach { item ->
                         SurfaceChoice(item, category == item) { category = item }
                     }
                 }
+                val scroll = rememberScrollState()
+                LaunchedEffect(category) { scroll.scrollTo(0) }
                 Column(
-                    Modifier.weight(0.65f).verticalScroll(rememberScrollState()),
+                    Modifier.weight(0.65f).verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(Space.md),
                 ) {
                     SettingsSection(category, snapshot, translation, viewModel, onRequestStorageAccess, onExportDiagnostics, onImportFont)
@@ -146,11 +152,15 @@ private fun ThemePalettePicker(selected: ThemePalette, mode: ThemeMode, onSelect
                     label = { Text(palette.label) },
                     colors = chipColors,
                     leadingIcon = {
+                        val preview = remember(dark, palette) { launcherColors(dark, palette) }
                         Box(
-                            Modifier.size(17.dp).clip(CircleShape)
-                                .background(Color(if (dark) palette.darkPrimary else palette.lightPrimary))
+                            Modifier.size(20.dp).clip(CircleShape)
+                                .background(preview.primary)
                                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), CircleShape),
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected == palette) Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = preview.onPrimary)
+                        }
                     },
                 )
             }
@@ -212,12 +222,12 @@ private fun SettingsSection(
             ThemePalettePicker(snapshot.settings.themePalette, snapshot.settings.themeMode) { palette ->
                 viewModel.updateSettings { it.copy(themePalette = palette) }
             }
-            SettingSwitchRow("精美海报模式", snapshot.settings.posterMode, { enabled ->
+            SettingSwitchRow("海报模式", snapshot.settings.posterMode, { enabled ->
                 viewModel.updateSettings { it.copy(posterMode = enabled) }
             }, "关闭后使用紧凑图标卡片")
             SettingSwitchRow("显示最近游玩", snapshot.settings.showRecent, { enabled ->
                 viewModel.updateSettings { it.copy(showRecent = enabled) }
-            }, "在游戏库顶部显示可点击续玩的精选横幅")
+            }, "在游戏库顶部显示最近启动的游戏")
             SettingSwitchRow("始终使用底部导航", snapshot.settings.alwaysBottomNavigation, { enabled ->
                 viewModel.updateSettings { it.copy(alwaysBottomNavigation = enabled) }
             }, "关闭时，平板与横屏自动使用左侧导航")
@@ -233,7 +243,12 @@ private fun SettingsSection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(root.uri, maxLines = 2, style = MaterialTheme.typography.bodySmall)
+                        val directory = remember(root.uri) {
+                            runCatching { android.provider.DocumentsContract.getTreeDocumentId(android.net.Uri.parse(root.uri)) }
+                                .getOrDefault(root.uri)
+                        }
+                        Text(directory, maxLines = 2, style = MaterialTheme.typography.bodyMedium,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Text(
                             if (root.recursive) "含子文件夹" else "单独游戏目录",
                             style = MaterialTheme.typography.labelSmall,
@@ -261,7 +276,7 @@ private fun SettingsSection(
             })
             SettingSwitchRow("成人／敏感封面保护", snapshot.settings.adultProtection, { enabled ->
                 viewModel.updateSettings { it.copy(adultProtection = enabled) }
-            }, "默认开启；自动与手动获取的敏感封面均模糊显示")
+            }, "模糊或隐藏被封面来源标记为敏感的图片")
             val cacheSize by produceState(0L, snapshot.games) { value = viewModel.artworkCacheSize() }
             Text(
                 "本地图片缓存：${"%.1f".format(cacheSize / 1024f / 1024f)} MB",
@@ -273,7 +288,7 @@ private fun SettingsSection(
                 AlertDialog(
                     onDismissRequest = { clearConfirm = false },
                     title = { Text("清理图片缓存？") },
-                    text = { Text("仅删除启动器私有目录中的封面和图标，不影响游戏文件与存档。") },
+                    text = { Text("将清除启动器的自动封面、手动替换的封面和图标。游戏文件和存档会保留。") },
                     confirmButton = { TextButton(onClick = {
                         clearConfirm = false
                         viewModel.clearArtworkCache()
@@ -302,7 +317,7 @@ private fun SettingsSection(
                 "在支持字体质量切换的游戏中生效")
             SettingSwitchRow("默认显示触屏快捷键", snapshot.settings.touchKeys, { enabled ->
                 viewModel.updateSettings { it.copy(touchKeys = enabled) }
-            }, "在支持触屏快捷键的游戏中显示")
+            }, "两个引擎都支持方向键、回车、空格、Ctrl 和 Shift")
             val context = LocalContext.current
             val fontInstalled = remember(snapshot.message) { File(context.filesDir, "fonts/msgothic.ttc").isFile }
             Text(
@@ -313,7 +328,7 @@ private fun SettingsSection(
             ShioriOutlinedButton(onClick = onImportFont) { Text("导入私有字体") }
             SettingSwitchRow("默认显示性能监控", snapshot.settings.performanceHud, { enabled ->
                 viewModel.updateSettings { it.copy(performanceHud = enabled) }
-            }, "Majiro 与 CatSystem2 共用；显示 FPS / GPU / CPU / RAM / PWR")
+            }, "轻点浮窗查看帧时间、进程内存和电池温度，拖动可调整位置")
             Text(
                 if (viewModel.hasStorageAccess()) "文件访问权限：已授予" else "文件访问权限：未授予",
                 style = SupportingTextStyle,
@@ -328,9 +343,10 @@ private fun SettingsSection(
             ShioriOutlinedButton(onClick = onExportDiagnostics) { Text("导出双引擎诊断日志 ZIP") }
             HorizontalDivider(Modifier.padding(vertical = Space.sm))
             Text("Shiori ${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.Bold)
-            Text("applicationId：io.jingyue.shiori", style = SupportingTextStyle)
-            Text("Majiro：org.majiro.player · :game", style = SupportingTextStyle)
-            Text("CatSystem2：org.catsystem2.player · :cs2", style = SupportingTextStyle)
+            if (snapshot.settings.advanced) {
+                Text("${BuildConfig.APPLICATION_ID} · ${BuildConfig.VERSION_CODE}", style = SupportingTextStyle)
+                Text("Majiro · :game    CatSystem2 · :cs2", style = SupportingTextStyle)
+            }
             Text(
                 "两套引擎与原生库已内置，无需另外下载。",
                 style = SupportingTextStyle,
@@ -368,25 +384,25 @@ private fun TranslationEditor(translation: TranslationSnapshot, viewModel: Launc
     var key by remember { mutableStateOf(translation.key) }
     var model by remember { mutableStateOf(translation.model) }
     var contextLines by remember { mutableStateOf(translation.contextLines.toString()) }
-    LaunchedEffect(translation.models) { translation.models.find { it == model }?.let { model = it } }
+    val validContext = (contextLines.toIntOrNull() ?: 0) in 2..200
     OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("API 地址（以 /v1 结尾）") }, singleLine = true)
     OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("API Key") }, singleLine = true,
         visualTransformation = PasswordVisualTransformation())
     OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("模型") }, singleLine = true)
-    OutlinedTextField(contextLines, { value -> contextLines = value.filter { it.isDigit() }.take(3) }, Modifier.fillMaxWidth(),
-        label = { Text("上下文句数（2–200）") }, singleLine = true)
-    if (translation.models.isNotEmpty()) {
-        Text(
-            "已读取模型：${translation.models.joinToString()}",
-            style = SupportingTextStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 3,
-        )
+    if (translation.models.isNotEmpty() && translation.modelSource == url) {
+        ChoiceRow("切换模型", model, translation.models.map { Choice(it, it) }, { model = it })
     }
+    OutlinedTextField(contextLines, { value -> contextLines = value.filter { it.isDigit() }.take(3) }, Modifier.fillMaxWidth(),
+        label = { Text("上下文句数（2–200）") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = !validContext)
     Row(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
         val snapshot = TranslationSnapshot(url, key, model, contextLines.toIntOrNull() ?: 20)
-        ShioriOutlinedButton(onClick = { viewModel.fetchTranslationModels(snapshot) }) { Text("拉取模型") }
-        ShioriButton(onClick = { viewModel.saveTranslation(snapshot) }) { Text("加密保存") }
+        ShioriOutlinedButton(onClick = { viewModel.fetchTranslationModels(snapshot) },
+            enabled = url.isNotBlank() && !translation.fetching, modifier = Modifier.weight(1f)) {
+            Text(if (translation.fetching) "读取中…" else "拉取模型")
+        }
+        ShioriButton(onClick = { viewModel.saveTranslation(snapshot) }, enabled = validContext,
+            modifier = Modifier.weight(1f)) { Text("加密保存") }
     }
 }
 

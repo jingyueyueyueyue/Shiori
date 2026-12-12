@@ -11,15 +11,15 @@ class ArtworkCache(context: Context) {
     private val covers = File(appContext.filesDir, "library-covers").apply { mkdirs() }
     private val icons = File(appContext.filesDir, "library-icons").apply { mkdirs() }
 
-    fun extractLocal(gameId: String, metadata: LocalMetadata): LocalArtwork {
-        val icon = metadata.icon?.let { document ->
+    fun extractLocal(gameId: String, metadata: LocalMetadata, needCover: Boolean = true, needIcon: Boolean = true): LocalArtwork {
+        val icon = metadata.icon?.takeIf { needIcon }?.let { document ->
             if (document.name.endsWith(".ico", true)) GameIcon.loadIco(appContext.contentResolver, document.uri)
             else GameIcon.load(appContext.contentResolver, document.uri)
         }
         val iconPath = icon?.let { bitmap ->
             runCatching { saveBitmap(bitmap, fileFor(icons, gameId, ".png"), Bitmap.CompressFormat.PNG) }.getOrNull()
         }
-        val coverPath = metadata.banner?.let { document ->
+        val coverPath = metadata.banner?.takeIf { needCover }?.let { document ->
             runCatching {
                 val bytes = appContext.contentResolver.openInputStream(document.uri)?.use { ImageCodec.readLimited(it, MAX_IMAGE_BYTES) }
                     ?: return@runCatching null
@@ -57,16 +57,13 @@ class ArtworkCache(context: Context) {
 
     private fun saveBitmap(bitmap: Bitmap, destination: File, format: Bitmap.CompressFormat): String {
         val temporary = File(destination.parentFile, destination.name + ".tmp")
-        temporary.outputStream().use { output ->
-            if (!bitmap.compress(format, 92, output)) throw IllegalStateException("图片编码失败")
-        }
-        if (destination.exists() && !destination.delete()) {
+        try {
+            temporary.outputStream().use { output ->
+                if (!bitmap.compress(format, 92, output)) throw IllegalStateException("图片编码失败")
+            }
+            android.system.Os.rename(temporary.absolutePath, destination.absolutePath)
+        } finally {
             temporary.delete()
-            throw IllegalStateException("无法替换缓存")
-        }
-        if (!temporary.renameTo(destination)) {
-            temporary.delete()
-            throw IllegalStateException("无法保存缓存")
         }
         return destination.absolutePath
     }

@@ -16,6 +16,7 @@ BASELINE = ROOT / 'Shiori/engine-cs2/upstream-host'
 RECEIPT = BASELINE / 'integration.json'
 ARM64 = 'lib/arm64-v8a/'
 LICENSES = 'assets/third-party/'
+FFMPEG_PLAN = LICENSES + 'ffmpeg/build-plan.json'
 HOST_FILES = {
     'java/org/catsystem2/player/HostWire.java': 'android/app/src/main/java/org/catsystem2/player/HostWire.java',
     'cpp/bridge.c': 'android/app/src/main/cpp/bridge.c',
@@ -33,9 +34,59 @@ KOTLIN_ACTIVITY = 'kotlin/org/catsystem2/player/PlayerActivity.kt'
 ANDROID_MAIN = 'android/app/src/main'
 
 
+def public_receipt(report):
+    """Publish reproducible pins. Keep the build machine's paths in its local report."""
+    pins = {key: report[key] for key in (
+        'status', 'apk_sha256', 'host_source_hashes', 'payload_sha256', 'integrated_host_sha256',
+        'libraries', 'external_launch_and_shared_hud_preserved', 'native_payload_direct_byte_equal',
+    )}
+    pins['build_provenance'] = {key: value for key, value in report['build_provenance'].items()
+                                if key != 'build_receipt'}
+    return pins
+
+
+def local_inputs(pins):
+    previous = pins
+    if 'native_apk' not in previous:
+        local = ROOT / 'reports/shiori_cs2_sync.json'
+        if not local.is_file():
+            raise RuntimeError('Select the verified CS2 source and APK explicitly for the first sync')
+        previous = json.loads(local.read_text(encoding='utf8'))
+        if previous['apk_sha256'] != pins['apk_sha256']:
+            raise RuntimeError('Local CS2 build differs from the pin. Select the source and APK explicitly')
+    return Path(previous['source']), Path(previous['native_apk'])
+
+
 def apk_sha256(apk):
     with apk.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def portable_ffmpeg_plan(data):
+    """Retain the complete FFmpeg recipe without publishing local build directories."""
+    plan = json.loads(data)
+    replacements = {}
+    for field, variable in (('output', '${FFMPEG_WORK}'), ('ndk', '${ANDROID_NDK_HOME}'),
+                            ('host_c_compiler', '${HOST_CC}')):
+        local = plan[field].replace('\\', '/')
+        if field == 'ndk' and local != variable:
+            plan['ndk_version'] = local.rsplit('/', 1)[-1]
+        replacements[local] = variable
+        if local[1:3] == ':/':
+            replacements['/' + local[0].lower() + local[2:]] = variable
+
+    def portable(value):
+        if isinstance(value, list):
+            return [portable(item) for item in value]
+        if not isinstance(value, str):
+            return value
+        value = value.replace('\\', '/')
+        for local, variable in replacements.items():
+            value = value.replace(local, variable)
+        return value
+
+    recipe = {name: portable(value) for name, value in plan.items()}
+    return (json.dumps(recipe, indent=2) + '\n').encode('utf8')
 
 
 def read_payload(apk):
@@ -48,6 +99,8 @@ def read_payload(apk):
         }
     if not {ARM64 + 'libcs2_android.so', ARM64 + 'libcs2_android_bridge.so'}.issubset(payload):
         raise RuntimeError('CS2 APK is missing the ARM64 engine or JNI bridge')
+    if FFMPEG_PLAN in payload:
+        payload[FFMPEG_PLAN] = portable_ffmpeg_plan(payload[FFMPEG_PLAN])
     return payload
 
 
@@ -158,7 +211,7 @@ def main():
         parser.error('--source and --apk must be supplied together')
     if args.source is None:
         previous = json.loads(RECEIPT.read_text(encoding='utf8'))
-        source, apk = Path(previous['source']), Path(previous['native_apk'])
+        source, apk = local_inputs(previous)
         if previous.get('apk_sha256') and apk_sha256(apk) != previous['apk_sha256']:
             raise RuntimeError('Pinned CS2 APK changed; select the source and verified APK explicitly')
         if previous.get('host_source_hashes') and host_source_hashes(source) != previous['host_source_hashes']:
@@ -208,7 +261,8 @@ def main():
               'native_payload_direct_byte_equal': True, 'evidence': str(evidence)}
     report['build_provenance'] = build_provenance
     (evidence / stamp.strftime('%Y%m%d_sync.json')).write_text(json.dumps(report, indent=2), encoding='utf8')
-    RECEIPT.write_text(json.dumps(report, indent=2), encoding='utf8')
+    RECEIPT.write_text(json.dumps(public_receipt(report), indent=2) + '\n', encoding='utf8')
+    (ROOT / 'reports').mkdir(exist_ok=True)
     (ROOT / 'reports/shiori_cs2_sync.json').write_text(json.dumps(report, indent=2), encoding='utf8')
     print(json.dumps(report, indent=2))
 

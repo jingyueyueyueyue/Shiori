@@ -23,6 +23,7 @@ class LauncherStore(context: Context) {
     private val gamesState = MutableStateFlow(readGames())
     private val rootsState = MutableStateFlow(readRoots())
     private val settingsState = MutableStateFlow(readSettings())
+    private val removedIds = preferences.getStringSet(KEY_REMOVED, emptySet()).orEmpty().toMutableSet()
 
     val games: StateFlow<List<GameEntry>> = gamesState.asStateFlow()
     val roots: StateFlow<List<ScanRoot>> = rootsState.asStateFlow()
@@ -51,23 +52,28 @@ class LauncherStore(context: Context) {
     fun removeRoot(uri: String) = putRoots(rootsState.value.filterNot { it.uri == uri })
 
     @Synchronized
-    fun putGames(values: List<GameEntry>) {
-        gamesState.value = values.distinctBy { it.id }.sortedWith(
+    private fun putGames(values: List<GameEntry>) {
+        val updated = values.distinctBy { it.id }.sortedWith(
             compareBy<GameEntry> { it.displayTitle.lowercase() }.thenBy { it.id },
         )
-        preferences.edit().putString(KEY_GAMES, JSONArray().apply {
+        if (updated == gamesState.value && preferences.getStringSet(KEY_REMOVED, emptySet()) == removedIds) return
+        gamesState.value = updated
+        preferences.edit().putStringSet(KEY_REMOVED, removedIds.toSet()).putString(KEY_GAMES, JSONArray().apply {
             gamesState.value.forEach { put(it.toJson()) }
         }.toString()).apply()
     }
 
     @Synchronized
-    fun upsertGames(values: Collection<GameEntry>) {
-        if (values.isEmpty()) return
+    fun upsertGames(values: Collection<GameEntry>, explicitScan: Boolean): Int {
+        if (values.isEmpty()) return 0
         val merged = gamesState.value.associateBy { it.id }.toMutableMap()
+        val previousCount = merged.size
         values.forEach { game ->
+            if (explicitScan) removedIds.remove(game.id)
+            if (game.id in removedIds) return@forEach
             val previous = merged[game.id]
             merged[game.id] = if (previous == null) game else game.copy(
-                title = previous.settings.customTitle?.let { game.title } ?: game.title,
+                artworkRevision = previous.artworkRevision,
                 coverPath = previous.coverPath,
                 iconPath = previous.iconPath,
                 coverSensitive = previous.coverSensitive,
@@ -78,6 +84,7 @@ class LauncherStore(context: Context) {
             )
         }
         putGames(merged.values.toList())
+        return merged.size - previousCount
     }
 
     @Synchronized
@@ -87,7 +94,15 @@ class LauncherStore(context: Context) {
 
     @Synchronized
     fun removeGame(id: String) {
+        removedIds.add(id)
         putGames(gamesState.value.filterNot { it.id == id })
+    }
+
+    @Synchronized
+    fun clearArtwork() {
+        putGames(gamesState.value.map {
+            it.copy(coverPath = null, iconPath = null, coverSensitive = false, coverOrigin = CoverOrigin.NONE)
+        })
     }
 
     @Synchronized
@@ -139,6 +154,8 @@ class LauncherStore(context: Context) {
                     highQualityFont = settings.optionalBoolean("highQualityFont"),
                     hudEnabled = settings.optionalBoolean("hudEnabled"),
                     isolated = settings.optBoolean("isolated"),
+                    favorite = settings.optBoolean("favorite"),
+                    gameFolderSaves = settings.optBoolean("gameFolderSaves"),
                 ),
             )
         }.getOrNull()
@@ -197,7 +214,9 @@ class LauncherStore(context: Context) {
             .putOptionalBoolean("touchKeys", settings.touchKeys)
             .putOptionalBoolean("highQualityFont", settings.highQualityFont)
             .putOptionalBoolean("hudEnabled", settings.hudEnabled)
-            .put("isolated", settings.isolated))
+            .put("isolated", settings.isolated)
+            .put("favorite", settings.favorite)
+            .put("gameFolderSaves", settings.gameFolderSaves))
 
     private fun GlobalSettings.toJson() = JSONObject()
         .put("themeMode", themeMode.id)
@@ -235,6 +254,7 @@ class LauncherStore(context: Context) {
         const val KEY_SCHEMA = "schema"
         const val KEY_ROOTS = "roots"
         const val KEY_GAMES = "games"
+        const val KEY_REMOVED = "removed_game_ids"
         const val KEY_SETTINGS = "settings"
     }
 }

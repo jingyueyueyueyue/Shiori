@@ -5,8 +5,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun windowSize(): DpSize {
+    val bounds = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) { DpSize(bounds.width.toDp(), bounds.height.toDp()) }
+}
 
 /**
  * Single source of truth for spacing, radius and surface tones.

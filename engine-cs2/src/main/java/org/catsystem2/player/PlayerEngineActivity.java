@@ -1,5 +1,8 @@
 package org.catsystem2.player;
 
+import org.galplayer.controls.GameControls;
+import org.galplayer.controls.GameKeyPad;
+
 import static org.catsystem2.player.PlayerActivity.*;
 
 import android.Manifest;
@@ -103,49 +106,14 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     public static final String EXTRA_ISOLATED = "extra_isolated";
     public static final String EXTRA_HUD_ENABLED = "extra_hud_enabled";
 
-    /**
-     * Shared geometry for the in-game control rail.
-     *
-     * These values mirror the Majiro drawer constants in {@code Ui.java} so
-     * the right-click entry has the same height, corners and label handling in
-     * both engines, and so a long label cannot stretch a row on a narrow
-     * screen.
-     */
-    private static final int ACTION_ROW_RADIUS_DP = 14;
-    private static final int ACTION_ROW_MIN_HEIGHT_DP = 52;
-    private static final int ACTION_ROW_PADDING_H_DP = 18;
-    private static final int ACTION_ROW_PADDING_V_DP = 12;
-    private static final int ACTION_ROW_GAP_DP = 8;
-    private static final float ACTION_ROW_TEXT_SIZE_SP = 15f;
     private static final int ACTION_ACCENT = 0xff9cddbd;
     private static final int ACTION_ACCENT_INK = 0xff172522;
-    private static final int ACTION_ACCENT_RIPPLE = 0x55172522;
-    private static final int ACTION_PLAIN_FILL = 0xff223033;
-    private static final int ACTION_PLAIN_STROKE = 0x33eaf3ee;
-    private static final int ACTION_PLAIN_INK = 0xffeaf3ee;
-    private static final int ACTION_PLAIN_RIPPLE = 0x40eaf3ee;
-    /** Keeps a strip of dimmed backdrop visible so tap-outside still dismisses. */
-    private static final float RAIL_MAX_WIDTH_FRACTION = 0.86f;
-
-    /**
-     * Shared geometry for the in-game entry button.
-     *
-     * These mirror the Majiro constants in {@code Ui.java}: same 48dp touch
-     * target, same fully rounded silhouette, same hairline and shadow. The two
-     * engines expose one button each on the right edge, so they must not drift
-     * apart.
-     */
     private static final int ENTRY_SIZE_DP = 48;
     private static final int ENTRY_RADIUS_DP = 24;
     private static final int ENTRY_ICON_SIZE_SP = 20;
     private static final int ENTRY_ELEVATION_DP = 6;
     private static final int ENTRY_MARGIN_DP = 8;
     private static final int ENTRY_STROKE_DP = 1;
-    /** Rail slide duration; short enough to feel immediate, long enough to read. */
-    private static final long RAIL_ANIM_MS = 220L;
-    /** Dimmed backdrop fades a little faster than the rail travels. */
-    private static final long RAIL_SCRIM_MS = 160L;
-
     private static final int SELECT_GAME = 1;
     private static final int EXPORT_DIAGNOSTICS = 2;
     private static final long DIAGNOSTIC_INTERVAL_MS = 5000;
@@ -202,11 +170,11 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     private Button resumeGame;
     private Button exitGame;
     private Button keyboard;
-    private FrameLayout playbackControls;
-    /** Rail panel and dimmed backdrop while the rail is on screen. */
-    private View playbackRail;
-    private View playbackScrim;
-    private long heldCtrlSession;
+    private GameControls playbackControls;
+    private GameKeyPad pad;
+    private final GameControls.SecondaryButton secondary = new GameControls.SecondaryButton();
+    private final java.util.Set<Integer> padKeys = new java.util.HashSet<>();
+    private final java.util.Set<Integer> physicalKeys = new java.util.HashSet<>();
     private boolean exportingDiagnostics;
     private boolean debugDiagnostics;
     private long nextDiagnostic;
@@ -309,6 +277,8 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     }
 
     protected abstract View createPerformanceAction();
+    protected abstract boolean isMonitorEnabled();
+    protected abstract void toggleMonitor();
     protected abstract void onGameViewVisibilityChanged(boolean visible);
 
     /** These counters are advanced on the engine thread. */
@@ -358,7 +328,8 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     protected final FrameLayout getPlayerRoot() { return root; }
 
     private void setLibraryVisible(boolean visible) {
-        if (visible) releaseHeldCtrl();
+        pad.setActive(!visible && gameReady && !destroyed);
+        if (visible) releaseInputKeys();
         panel.setVisibility(visible ? View.VISIBLE : View.GONE);
         // The startup panel remains until the opening frame has been presented.
         boolean wasObscured = presentationObscured;
@@ -384,6 +355,8 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         presenterThread.start();
         presenter = new Handler(presenterThread.getLooper());
         root = new FrameLayout(this);
+        pad = new GameKeyPad(root, this::sendPadKey, false,
+                getIntent().getBooleanExtra("override_touch_keys", false), enabled -> {});
         root.setBackgroundColor(0xff000000);
         surfaceView = new PlayerSurface();
         surfaceView.getHolder().addCallback(this);
@@ -917,6 +890,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         gameStatusBarHidden = false;
         launchingTitle = null;
         isolatedSaveRoot = null;
+        releaseInputKeys();
         gameReady = false;
         hidePlaybackControls();
         logicalWidth = logicalHeight = 0;
@@ -934,6 +908,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         if (!gameReady || exitDialog != null) return;
         exitDialog = new AlertDialog.Builder(this)
             .setTitle("退出当前游戏？")
+            .setMessage("退出后返回游戏库。")
             .setNegativeButton("取消", null)
             .setPositiveButton("退出", (dialog, which) -> {
                 long generation = ++playGeneration;
@@ -1058,7 +1033,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
                     error -> { if (session == openedSession) stopWithError("Tweet host failed", error); });
                 ui.post(() -> {
                     if (!isCurrent(generation)) return;
-                    isolatedSaveRoot = isolated ? saves : null;
+                    isolatedSaveRoot = isolated || !saves.toPath().startsWith(getFilesDir().toPath()) ? saves : null;
                     messageUiSession = openedSession;
                     logicalWidth = width;
                     logicalHeight = height;
@@ -1532,28 +1507,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
 
     private void applyGameSystemBars() {
         boolean playing = panel.getVisibility() != View.VISIBLE;
-        boolean fullscreen = playing && gameFullscreen;
-        boolean hideStatusBar = fullscreen || playing && gameStatusBarHidden;
-        if (Build.VERSION.SDK_INT >= 30) {
-            android.view.WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller == null) return;
-            int status = android.view.WindowInsets.Type.statusBars();
-            int navigation = android.view.WindowInsets.Type.navigationBars();
-            if (hideStatusBar) {
-                controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            }
-            if (hideStatusBar) controller.hide(status);
-            else controller.show(status);
-            if (fullscreen) controller.hide(navigation);
-            else controller.show(navigation);
-        } else {
-            View decor = getWindow().getDecorView();
-            int flags = decor.getSystemUiVisibility() & ~(View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-            if (hideStatusBar) flags |= View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
-            if (fullscreen) flags |= View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
-            decor.setSystemUiVisibility(flags);
-        }
+        GameControls.applyBars(this, playing && gameFullscreen, playing && gameStatusBarHidden);
     }
 
     private void requestGameFullscreen(long handle, boolean fullscreen) {
@@ -2341,11 +2295,6 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         if (!canSendPointer(handle, view)) return true;
         int action = event.getActionMasked();
         boolean down = action == MotionEvent.ACTION_DOWN;
-        if (down && event.isFromSource(InputDevice.SOURCE_MOUSE)
-                && (event.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0) {
-            showPlaybackControls();
-            return true;
-        }
         boolean cancelled = action == MotionEvent.ACTION_CANCEL;
         boolean up = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP;
         int index = event.getActionIndex();
@@ -2863,6 +2812,19 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         }
     }
 
+    private boolean handleSecondary(MotionEvent event) {
+        return (playbackControls != null || inputSession() != 0)
+                && secondary.handle(event, this::onBackPressed);
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        return handleSecondary(event) || super.dispatchTouchEvent(event);
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        return handleSecondary(event) || super.dispatchGenericMotionEvent(event);
+    }
+
     @Override public boolean onGenericMotionEvent(MotionEvent event) {
         long handle = inputSession();
         if (handle != 0 && event.getAction() == MotionEvent.ACTION_SCROLL) {
@@ -2874,6 +2836,10 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     }
 
     @Override public boolean onKeyDown(int code, KeyEvent event) {
+        if (code == KeyEvent.KEYCODE_ESCAPE && playbackControls != null) {
+            if (event.getRepeatCount() == 0) playbackControls.back();
+            return true;
+        }
         if (code == KeyEvent.KEYCODE_BACK) {
             if (event.getRepeatCount() == 0) onBackPressed();
             return true;
@@ -2892,7 +2858,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
 
     @Override public void onBackPressed() {
         if (gameKeyboardSession != 0) endGameKeyboard(true);
-        else if (playbackControls != null) hidePlaybackControls();
+        else if (playbackControls != null) playbackControls.back();
         else if (inputSession() != 0) showPlaybackControls();
         else super.onBackPressed();
     }
@@ -2901,91 +2867,40 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         long handle = inputSession();
         if (handle == 0 || paused || destroyed) return;
 
-        FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundColor(0x88000000);
-        overlay.setOnClickListener(view -> hidePlaybackControls());
-        overlay.setFocusable(false);
-        overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-
-        ScrollView rail = new ScrollView(this);
-        rail.setFillViewport(true);
-        rail.setBackgroundColor(0xff182427);
-        rail.setClickable(true);
-        if (Build.VERSION.SDK_INT >= 28) rail.setAccessibilityPaneTitle("游戏控制");
-        int availableWidth = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
-        int railWidth = Math.max(1, Math.min(dp(300), Math.round(availableWidth * RAIL_MAX_WIDTH_FRACTION)));
-        overlay.addView(rail, new FrameLayout.LayoutParams(railWidth,
-            FrameLayout.LayoutParams.MATCH_PARENT, Gravity.END));
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.VERTICAL);
-        // The gutter shrinks with the rail so labels keep a usable width on
-        // narrow screens, matching the Majiro drawer's adaptive padding.
-        int sidePadding = Math.max(dp(12), Math.min(dp(20), railWidth / 20));
-        actions.setPadding(sidePadding, dp(12), sidePadding, dp(16));
-        rail.addView(actions);
-
-        TextView heading = libraryText("游戏控制", 22, 0xffeaf3ee);
-        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        heading.setPadding(dp(8), 0, dp(8), dp(8));
-        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        actions.addView(heading);
-
-        Button resume = addPlaybackAction(actions, "继续游戏", () -> {});
-        addPlaybackAction(actions, gameFullscreen ? "退出全屏" : "沉浸全屏",
-            () -> requestGameFullscreen(handle, !gameFullscreen));
-        if (!gameFullscreen) {
-            addPlaybackAction(actions, gameStatusBarHidden ? "显示状态栏" : "隐藏状态栏", () -> {
-                gameStatusBarHidden = !gameStatusBarHidden;
-                applyGameSystemBars();
-            });
+        pad.releasePointers();
+        releasePhysicalKeys();
+        if (activePointerId != -1) {
+            activePointerId = -1;
+            checkPointerInputResult(handle, nativeEnqueueInput(handle, 2, pointerButton, 0, -1, 0));
         }
-        if (hasVisibleGameMenu()) {
-            addPlaybackAction(actions, "原版菜单", () -> showGameMenu(handle, gameMenuRequest, gameMenuItems));
-            addPlaybackMenuAction(actions, handle, "游戏内设置", GAME_MENU_EFFECT_SETTINGS);
-            addPlaybackMenuAction(actions, handle, "消息列表", GAME_MENU_MESSAGE_LIST);
-        }
-        addPlaybackAction(actions, "游戏内返回（右键）", () -> tapGameInput(handle, 1, 2, 1), true);
-        addPlaybackAction(actions, "取消 / 返回（Esc）", () -> tapGameInput(handle, 3, 4, 27));
-        addPlaybackAction(actions, "确认（Enter）", () -> tapGameInput(handle, 3, 4, 13));
-        addPlaybackAction(actions, heldCtrlSession == handle ? "松开 Ctrl" : "长按 Ctrl", () -> {
-            if (inputSession() != handle || paused || destroyed) return;
-            if (heldCtrlSession == handle) {
-                releaseHeldCtrl();
-            } else {
-                heldCtrlSession = handle;
-                sendHeldCtrl(handle, true);
-            }
+        playbackControls = new GameControls(root, () -> {
+            playbackControls = null;
+            restorePlaybackFocus();
         });
-        addPlaybackAction(actions, "上一页（Page Up）", () -> tapGameInput(handle, 3, 4, 33));
-        addPlaybackAction(actions, "下一页（Page Down）", () -> tapGameInput(handle, 3, 4, 34));
-        addPlaybackAction(actions, "软键盘", this::showGameKeyboard);
-        addPlaybackAction(actions, externalLaunch ? "返回启动器" : "打开游戏库", () -> {
-            if (externalLaunch) {
-                confirmExit();
-            } else {
+        playbackControls.input(() -> tapGameInput(handle, 1, 2, 1),
+                key -> tapGameInput(handle, 3, 4, key), pad);
+        playbackControls.display(isMonitorEnabled(), this::toggleMonitor,
+                gameFullscreen, () -> requestGameFullscreen(handle, !gameFullscreen),
+                gameStatusBarHidden, () -> {
+                    gameStatusBarHidden = !gameStatusBarHidden;
+                    applyGameSystemBars();
+                });
+        int language = getIntent().getIntExtra(EXTRA_LANGUAGE, 0);
+        playbackControls.status("CatSystem2  ·  " + (language == 2 ? "本地汉化" : language == 1 ? "日语原文" : "自动"));
+        if (getIntent().hasExtra("save_location")) playbackControls.status("存档 · " + getIntent().getStringExtra("save_location"));
+        if (hasVisibleGameMenu()) {
+            playbackControls.extra("原版菜单", () -> showGameMenu(handle, gameMenuRequest, gameMenuItems));
+            addPlaybackMenuAction(handle, "游戏内设置", GAME_MENU_EFFECT_SETTINGS);
+            addPlaybackMenuAction(handle, "消息列表", GAME_MENU_MESSAGE_LIST);
+        }
+        playbackControls.extra("软键盘", this::showGameKeyboard);
+        if (!externalLaunch) {
+            playbackControls.extra("打开游戏库", () -> {
                 setLibraryVisible(true);
                 refreshLibrary(null);
-            }
-        });
-        addPlaybackAction(actions, "退出当前游戏", this::confirmExit);
-
-        playbackControls = overlay;
-        playbackRail = rail;
-        playbackScrim = overlay;
-        root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
-        // Width is only known after the first layout pass, so start the slide
-        // once the rail has been measured.
-        rail.post(() -> {
-            if (playbackControls != overlay) return;
-            int width = rail.getWidth() > 0 ? rail.getWidth() : rail.getMeasuredWidth();
-            rail.setTranslationX(width);
-            rail.animate().translationX(0).setDuration(RAIL_ANIM_MS)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-            overlay.setAlpha(0f);
-            overlay.animate().alpha(1f).setDuration(RAIL_SCRIM_MS).start();
-        });
-        resume.setFocusableInTouchMode(true);
-        resume.requestFocus();
+            });
+        }
+        playbackControls.show(this::confirmExit);
     }
 
     private boolean hasVisibleGameMenu() {
@@ -3002,101 +2917,19 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         return false;
     }
 
-    private void addPlaybackMenuAction(LinearLayout actions, long handle, String label, int command) {
+    private void addPlaybackMenuAction(long handle, String label, int command) {
         if (!hasEnabledGameCommand(gameMenuItems, command)) return;
-        addPlaybackAction(actions, label, () -> {
+        playbackControls.extra(label, () -> {
             if (inputSession() == handle && hasVisibleGameMenu() && hasEnabledGameCommand(gameMenuItems, command)) {
                 submitWindowUi(handle, gameMenuRequest, 3, command, 0, 0);
+            } else {
+                android.widget.Toast.makeText(this, "当前页面暂时无法打开这个游戏菜单", android.widget.Toast.LENGTH_SHORT).show();
             }
         });
     }
 
-    private Button addPlaybackAction(LinearLayout actions, String label, Runnable action) {
-        return addPlaybackAction(actions, label, action, false);
-    }
-
-    /**
-     * Adds one row to the in-game control rail.
-     *
-     * Every row shares the same geometry as the Majiro drawer (14dp corners,
-     * 52dp minimum height, 18dp side padding, start-aligned two-line label),
-     * so the right-click entry looks and behaves identically in both engines.
-     * The emphasized variant is the accent-filled right-click row; the plain
-     * variant keeps a hairline outline so only one row in the rail is filled.
-     */
-    private Button addPlaybackAction(LinearLayout actions, String label, Runnable action, boolean emphasized) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        button.setMinimumHeight(dp(ACTION_ROW_MIN_HEIGHT_DP));
-        button.setMinimumWidth(dp(ACTION_ROW_MIN_HEIGHT_DP));
-        button.setPadding(dp(ACTION_ROW_PADDING_H_DP), dp(ACTION_ROW_PADDING_V_DP),
-            dp(ACTION_ROW_PADDING_H_DP), dp(ACTION_ROW_PADDING_V_DP));
-        button.setMaxLines(2);
-        button.setEllipsize(TextUtils.TruncateAt.END);
-        button.setTextSize(ACTION_ROW_TEXT_SIZE_SP);
-        button.setBackground(playbackActionBackground(emphasized));
-        button.setTextColor(emphasized ? ACTION_ACCENT_INK : ACTION_PLAIN_INK);
-        button.setOnClickListener(view -> {
-            if (playbackControls == null) return;
-            hidePlaybackControls();
-            action.run();
-        });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.topMargin = dp(ACTION_ROW_GAP_DP);
-        actions.addView(button, params);
-        return button;
-    }
-
-    /**
-     * Ripple background for a rail row.
-     *
-     * The emphasized row uses a stronger ripple because the rail closes the
-     * instant the row is tapped, so the press has to read before the panel
-     * disappears.
-     */
-    private RippleDrawable playbackActionBackground(boolean emphasized) {
-        GradientDrawable content = new GradientDrawable();
-        content.setCornerRadius(dp(ACTION_ROW_RADIUS_DP));
-        if (emphasized) {
-            content.setColor(ACTION_ACCENT);
-        } else {
-            content.setColor(ACTION_PLAIN_FILL);
-            content.setStroke(dp(1), ACTION_PLAIN_STROKE);
-        }
-        GradientDrawable mask = new GradientDrawable();
-        mask.setCornerRadius(dp(ACTION_ROW_RADIUS_DP));
-        mask.setColor(0xffffffff);
-        return new RippleDrawable(
-            ColorStateList.valueOf(emphasized ? ACTION_ACCENT_RIPPLE : ACTION_PLAIN_RIPPLE), content, mask);
-    }
-
     private void hidePlaybackControls() {
-        if (playbackControls == null) return;
-        // Slide the rail back out before detaching it, so closing mirrors the
-        // opening motion instead of the panel disappearing mid-travel. The
-        // reference is cleared up front so input is restored immediately and a
-        // second close during the animation is a no-op.
-        final FrameLayout overlay = playbackControls;
-        playbackControls = null;
-        final View rail = playbackRail;
-        final View scrim = playbackScrim;
-        playbackRail = null;
-        playbackScrim = null;
-        if (rail == null || scrim == null) {
-            root.removeView(overlay);
-            restorePlaybackFocus();
-            return;
-        }
-        int width = rail.getWidth() > 0 ? rail.getWidth() : rail.getMeasuredWidth();
-        rail.animate().translationX(width).setDuration(RAIL_ANIM_MS)
-            .setInterpolator(new android.view.animation.AccelerateInterpolator())
-            .withEndAction(() -> {
-                root.removeView(overlay);
-                restorePlaybackFocus();
-            }).start();
-        scrim.animate().alpha(0f).setDuration(RAIL_SCRIM_MS).start();
+        if (playbackControls != null) playbackControls.dismiss();
     }
 
     /**
@@ -3173,21 +3006,38 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         });
     }
 
-    private void releaseHeldCtrl() {
-        long handle = heldCtrlSession;
-        if (handle == 0) return;
-        heldCtrlSession = 0;
-        sendHeldCtrl(handle, false);
+    private boolean sendPadKey(int code, boolean down, boolean cancelled, long downTime) {
+        long handle = down ? inputSession() : messageUiSession;
+        if (handle == 0 || (down && (paused || destroyed))) return false;
+        return sendOwnedKey(handle, code, down, padKeys, physicalKeys);
     }
 
-    private void sendHeldCtrl(long handle, boolean down) {
-        worker.post(() -> {
-            if (session != handle || (down && paused)) return;
-            if (nativeInput(handle, down ? 3 : 4, 17, 0) < 0) {
-                stopWithError("Ctrl 输入失败", new IOException(nativeErrorText()));
-            }
-        });
+    private boolean sendOwnedKey(long handle, int code, boolean down,
+                                 java.util.Set<Integer> owner, java.util.Set<Integer> other) {
+        int mapped = virtualKey(code);
+        if (handle == 0 || mapped == 0) return false;
+        boolean alreadyHeld = owner.stream().anyMatch(k -> virtualKey(k) == mapped);
+        if (down) {
+            if (!owner.add(code) || alreadyHeld) return true;
+        } else if (!owner.remove(code) || owner.stream().anyMatch(k -> virtualKey(k) == mapped)) return true;
+        if (other.stream().anyMatch(k -> virtualKey(k) == mapped)) return true;
+        return key(handle, code, down, 0);
     }
+
+    private void releasePhysicalKeys() {
+        for (int code : new java.util.HashSet<>(physicalKeys)) {
+            sendOwnedKey(messageUiSession, code, false, physicalKeys, padKeys);
+        }
+        physicalKeys.clear();
+    }
+
+    private void releaseInputKeys() {
+        secondary.reset();
+        pad.releaseAll();
+        padKeys.clear();
+        releasePhysicalKeys();
+    }
+
     @Override public boolean onKeyUp(int code, KeyEvent event) {
         return key(inputSession(), code, false) || super.onKeyUp(code, event);
     }
@@ -3196,19 +3046,17 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     }
 
     private boolean key(long handle, int code, boolean down) {
-        return key(handle, code, down, 0);
+        return sendOwnedKey(handle, code, down, physicalKeys, padKeys);
     }
 
-    private boolean key(long handle, int code, boolean down, long connectionId) {
-        if (handle == 0) return false;
+    private static int virtualKey(int code) {
         int key;
-        if (code == KeyEvent.KEYCODE_ENTER) key = 13;
+        if (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) key = 13;
         else if (code == KeyEvent.KEYCODE_TAB) key = 9;
         else if (code == KeyEvent.KEYCODE_DEL) key = 8;
         else if (code == KeyEvent.KEYCODE_SPACE) key = 32;
         else if (code == KeyEvent.KEYCODE_ESCAPE) key = 27;
         else if (code == KeyEvent.KEYCODE_CTRL_LEFT || code == KeyEvent.KEYCODE_CTRL_RIGHT) {
-            if (heldCtrlSession == handle) return true;
             key = 17;
         }
         else if (code == KeyEvent.KEYCODE_DPAD_LEFT) key = 37;
@@ -3221,10 +3069,18 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
         else if (code >= KeyEvent.KEYCODE_A && code <= KeyEvent.KEYCODE_Z) key = 65 + code - KeyEvent.KEYCODE_A;
         else if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) key = 48 + code - KeyEvent.KEYCODE_0;
         else if (code >= KeyEvent.KEYCODE_F1 && code <= KeyEvent.KEYCODE_F12) key = 112 + code - KeyEvent.KEYCODE_F1;
-        else return false;
+        else return 0;
+        return key;
+    }
+
+    private boolean key(long handle, int code, boolean down, long connectionId) {
+        int key = virtualKey(code);
+        if (handle == 0 || key == 0) return false;
         worker.post(() -> {
-            if (session == handle && !paused && (connectionId == 0 || activeInputConnectionId == connectionId)) {
-                nativeInput(session, down ? 3 : 4, key, 0);
+            if (session == handle && (!down || !paused) && (connectionId == 0 || activeInputConnectionId == connectionId)) {
+                if (nativeInput(session, down ? 3 : 4, key, 0) < 0) {
+                    stopWithError("游戏按键输入失败", new IOException(nativeErrorText()));
+                }
             }
         });
         return true;
@@ -3408,7 +3264,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (worker == null || destroyed) return;
-        if (!focused) releaseHeldCtrl();
+        if (!focused) releaseInputKeys();
         else if (panel != null) applyGameSystemBars();
         final long focusSession = messageUiSession;
         if (focusSession == 0) return;
@@ -3455,7 +3311,7 @@ public abstract class PlayerEngineActivity extends ComponentActivity implements 
     }
     @Override protected void onPause() {
         paused = true;
-        releaseHeldCtrl();
+        releaseInputKeys();
         activePointerId = -1;
         endGameKeyboard(true);
         if (tweetHost != null) tweetHost.paused();

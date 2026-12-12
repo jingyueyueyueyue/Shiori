@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import zipfile
 from sync_cs2_shiori import (
     ARM64, JAVA_ACTIVITY, KOTLIN_ACTIVITY, RECEIPT, apk_sha256,
-    host_files, host_source_hashes, payload_path, read_payload, pinned_payload,
+    host_files, host_source_hashes, payload_path, read_payload, pinned_payload, local_inputs,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -56,6 +56,7 @@ def main():
     stamp = datetime.now(ZoneInfo("Asia/Shanghai"))
     evidence = ROOT / "archive" / stamp.strftime("%Y-%m") / (stamp.strftime("%Y%m%d_%H%M%S_") + "shiori_performance")
     evidence.mkdir(parents=True)
+    (ROOT / "reports").mkdir(exist_ok=True)
     report = {"status": "running", "timestamp": stamp.isoformat(timespec="seconds"),
               "source": str(source), "device_accessed": False,
               "gradle_build_cache": False, "gradle_configuration_cache": False, "kotlin_incremental": False,
@@ -68,8 +69,8 @@ def main():
         subprocess.run([sys.executable, '-B', '-X', 'utf8',
                         str(app / 'scripts/tests/test_cs2_sync.py')], check=True)
         if args.sync_cs2 or args.cs2_source:
-            transition_source = args.cs2_source.resolve().parent if args.cs2_source else Path(
-                json.loads(RECEIPT.read_text(encoding="utf8"))["source"]).parent
+            transition_source = args.cs2_source.resolve().parent if args.cs2_source else local_inputs(
+                json.loads(RECEIPT.read_text(encoding="utf8")))[0].parent
             transition_check = transition_source / "scripts/tests/test_transition_regression.py"
             if not transition_check.is_file():
                 raise RuntimeError("CS2 source is missing the shared transition regression gate")
@@ -79,20 +80,19 @@ def main():
                                cwd=transition_source, stdout=stream, stderr=subprocess.STDOUT, check=True)
             report["cs2_transition_regression"] = json.loads(
                 (evidence / "cs2_transition_regression.json").read_text(encoding="utf8"))
-            command = [sys.executable, "-B", "-X", "utf8", str(ROOT / "scripts/build/sync_cs2_shiori.py")]
+            command = [sys.executable, "-B", "-X", "utf8", str(app / "scripts/build/sync_cs2_shiori.py")]
             if args.cs2_source:
                 command += ["--source", str(args.cs2_source.resolve()), "--apk", str(args.cs2_apk.resolve())]
             with (evidence / "cs2_sync.log").open("wb") as stream:
                 subprocess.run(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
         cs2_receipt = json.loads(RECEIPT.read_text(encoding="utf8"))
-        cs2_source = Path(cs2_receipt['source'])
-        cs2_apk = Path(cs2_receipt['native_apk'])
         cs2_target = app / 'engine-cs2/src/main'
         if not cs2_receipt.get('apk_sha256') or not cs2_receipt.get('host_source_hashes'):
             raise RuntimeError('CS2 receipt predates input pinning; run --sync-cs2')
         if cs2_receipt.get('payload_sha256') and cs2_receipt.get('integrated_host_sha256'):
             cs2_payload = pinned_payload(cs2_receipt, cs2_target)
         else:
+            cs2_source, cs2_apk = local_inputs(cs2_receipt)
             if (cs2_receipt['apk_sha256'] != apk_sha256(cs2_apk) or
                     cs2_receipt['host_source_hashes'] != host_source_hashes(cs2_source)):
                 raise RuntimeError('Pinned CS2 inputs changed; supply --cs2-source and --cs2-apk for the verified pair')
@@ -162,11 +162,10 @@ def main():
         # Shiori owns monitor lifecycle and launch-time touch overrides in its
         # overlay variant. Keep those APIs while checking the local layout fix.
         overlay=(app/"engine-majiro/src/main/java/org/majiro/player/GameSettingsOverlay.java").read_text(encoding="utf8")
-        for token in ("private GamePerformanceMonitor performanceMonitor;",
-                      "performanceMonitor=new GamePerformanceMonitor(activity,layer);",
+        for token in ("new GamePerformanceMonitor(activity, layer)", "new GameControls(",
+                      "new GameKeyPad(", "activity::sendTouchKey", "activity::openOriginalMenu",
                       "void pausePerformanceMonitor()", "void resumePerformanceMonitor()",
-                      "performanceMonitor.close()", 'hasExtra("override_touch_keys")',
-                      "if(r-l==or-ol&&b-t==ob-ot)return;"):
+                      "performanceMonitor.close()", 'hasExtra("override_touch_keys")'):
             if token not in overlay:raise RuntimeError("Shiori GameSettingsOverlay is missing "+token)
         for original, target in pairs:
             if not same_bytes(original,target):

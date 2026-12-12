@@ -1,11 +1,14 @@
 package org.galplayer.launcher.ui
 
 import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +30,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -33,6 +39,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -61,7 +68,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,50 +86,102 @@ fun LibraryScreen(
     viewModel: LauncherViewModel,
     onChooseDirectory: (ScanMode) -> Unit,
     onManageGame: (GameEntry) -> Unit,
-    onRequestStorageAccess: () -> Unit,
+    onRequestStorageAccess: (GameEntry?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var engineFilter by remember { mutableStateOf<EngineType?>(null) }
+    var engineFilter by rememberSaveable { mutableStateOf<EngineType?>(null) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var recentFirst by rememberSaveable { mutableStateOf(false) }
     var addExpanded by remember { mutableStateOf(false) }
-    val width = LocalConfiguration.current.screenWidthDp
-    val columns = when {
-        width < 360 -> 2
-        width < 600 -> 3
-        width < 840 -> 4
-        else -> (width / 176).coerceIn(5, 6)
+    val width = windowSize().width
+    val shortWindow = windowSize().height < 460.dp
+    val focus = LocalFocusManager.current
+    val searching = query.isNotEmpty() || favoritesOnly || engineFilter != null
+    fun resetFilters() {
+        query = ""
+        engineFilter = null
+        favoritesOnly = false
+        focus.clearFocus()
     }
-    val games = snapshot.games.filter { game ->
-        (engineFilter == null || game.engine == engineFilter) &&
-            (query.isBlank() || listOf(game.displayTitle, game.title, game.documentId).any { it.contains(query, true) })
+    BackHandler(searching) { resetFilters() }
+    val minCardWidth = when {
+        LocalDensity.current.fontScale > 1.25f -> 144.dp
+        width < 360.dp -> 124.dp
+        width < 600.dp -> 98.dp
+        else -> 144.dp
     }
-    val recent = snapshot.games.filter { it.lastPlayed > 0 && it.available }.maxByOrNull { it.lastPlayed }
+    val games = remember(snapshot.games, engineFilter, favoritesOnly, recentFirst, query) {
+        val term = query.trim()
+        val filtered = snapshot.games.filter { game ->
+            (!favoritesOnly || game.settings.favorite) && (engineFilter == null || game.engine == engineFilter) &&
+                (term.isEmpty() || game.displayTitle.contains(term, true) || game.title.contains(term, true)
+                    || game.documentId.contains(term, true))
+        }
+        if (recentFirst) filtered.sortedByDescending { it.lastPlayed } else filtered
+    }
+    val recent = games.filter { it.lastPlayed > 0 && it.available }.maxByOrNull { it.lastPlayed }
     val majiro = snapshot.games.count { it.engine == EngineType.MAJIRO }
+    fun play(game: GameEntry) {
+        if (game.available && viewModel.requiresStorage(game)) {
+            onRequestStorageAccess(game)
+        } else viewModel.launchGame(game)
+    }
 
+    val searchBar: @Composable (Modifier) -> Unit = { field ->
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = field,
+            placeholder = { Text("搜索游戏或目录", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            singleLine = true,
+            shape = RoundedCornerShape(Radius.pill),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                    Icon(Icons.Rounded.Close, "清空搜索")
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = ShioriTones.card,
+                unfocusedContainerColor = ShioriTones.card,
+                unfocusedBorderColor = ShioriTones.hairline,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+            ),
+        )
+    }
+    val inlineSearch = width >= 720.dp || (shortWindow && width >= 530.dp)
     Column(modifier.fillMaxSize()) {
-        // Page header: title block on the left, one grouped action cluster on
-        // the right. Keeping the actions together stops the toolbar from
-        // reading as three unrelated icons.
         Row(
             Modifier.fillMaxWidth().padding(start = PageGutter, end = PageGutter, top = Space.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("游戏库", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(
-                    "${snapshot.games.size} 个游戏 · Majiro $majiro / CS2 ${snapshot.games.size - majiro}",
-                    style = SupportingTextStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            if (!inlineSearch || width >= 800.dp) {
+                Column(Modifier.weight(1f)) {
+                    Text("游戏库", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (games.size != snapshot.games.size) "显示 ${games.size} / ${snapshot.games.size} 个游戏"
+                        else "Majiro $majiro  ·  CS2 ${snapshot.games.size - majiro}",
+                        style = SupportingTextStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (inlineSearch) {
+                searchBar(Modifier.weight(1.5f))
+                Spacer(Modifier.width(Space.md))
             }
             Surface(
                 shape = RoundedCornerShape(Radius.pill),
-                color = ShioriTones.inset,
+                color = ShioriTones.card,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box {
-                        IconButton(onClick = { addExpanded = true }) {
-                            Icon(Icons.Rounded.Add, "添加游戏目录")
+                        IconButton(onClick = { addExpanded = true },
+                            modifier = Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50))) {
+                            Icon(Icons.Rounded.Add, "添加游戏目录", tint = MaterialTheme.colorScheme.onPrimary)
                         }
                         DropdownMenu(addExpanded, { addExpanded = false }) {
                             DropdownMenuItem(text = { Text("扫描游戏目录（含子文件夹）") }, onClick = {
@@ -138,7 +199,7 @@ fun LibraryScreen(
                     }) {
                         Icon(
                             if (snapshot.coverBatchRunning) Icons.Rounded.Close else Icons.Rounded.CloudDownload,
-                            "获取或重新匹配封面，取消批量任务",
+                            if (snapshot.coverBatchRunning) "取消批量获取封面" else "批量获取封面",
                         )
                     }
                     if (snapshot.scanning) {
@@ -153,27 +214,11 @@ fun LibraryScreen(
             }
         }
 
-        Spacer(Modifier.height(Space.sm))
-
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter),
-            placeholder = { Text("按游戏名、别名或目录名搜索") },
-            singleLine = true,
-            shape = RoundedCornerShape(Radius.pill),
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = ShioriTones.card,
-                unfocusedContainerColor = ShioriTones.inset,
-                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-        )
-
-        Spacer(Modifier.height(Space.sm))
+        if (!inlineSearch) {
+            Spacer(Modifier.height(Space.md))
+            searchBar(Modifier.fillMaxWidth().padding(horizontal = PageGutter))
+        }
+        Spacer(Modifier.height(if (shortWindow) Space.xs else Space.sm))
 
         val filterColors = FilterChipDefaults.filterChipColors(
             containerColor = ShioriTones.inset,
@@ -182,7 +227,7 @@ fun LibraryScreen(
             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
         )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = PageGutter),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = PageGutter),
             horizontalArrangement = Arrangement.spacedBy(Space.sm),
         ) {
             FilterChip(
@@ -201,6 +246,18 @@ fun LibraryScreen(
                 selected = engineFilter == EngineType.CATSYSTEM2,
                 onClick = { engineFilter = EngineType.CATSYSTEM2 },
                 label = { Text("CS2") },
+                colors = filterColors,
+            )
+            FilterChip(
+                selected = favoritesOnly,
+                onClick = { favoritesOnly = !favoritesOnly },
+                label = { Text("收藏") },
+                colors = filterColors,
+            )
+            FilterChip(
+                selected = recentFirst,
+                onClick = { recentFirst = !recentFirst },
+                label = { Text(if (recentFirst) "最近游玩优先" else "按名称排序") },
                 colors = filterColors,
             )
         }
@@ -223,7 +280,7 @@ fun LibraryScreen(
         }
 
         LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
+            columns = GridCells.Adaptive(minCardWidth),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = PageGutter,
@@ -234,12 +291,12 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(Space.md),
             verticalArrangement = Arrangement.spacedBy(Space.lg),
         ) {
-            if (snapshot.settings.showRecent && recent != null) {
+            if (snapshot.settings.showRecent && recent != null && !searching && !recentFirst) {
                 item(key = "recent", span = { GridItemSpan(maxLineSpan) }) {
-                    RecentGameCard(recent, snapshot.settings.adultProtection, onPlay = { viewModel.launchGame(recent) })
+                    RecentGameCard(recent, snapshot.settings.adultProtection, onPlay = { play(recent) })
                 }
             }
-            if (snapshot.games.any { it.engine == EngineType.CATSYSTEM2 } && !viewModel.hasStorageAccess()) {
+            if (games.any { it.engine == EngineType.CATSYSTEM2 } && !viewModel.hasStorageAccess()) {
                 item(key = "storage", span = { GridItemSpan(maxLineSpan) }) {
                     GlassCard {
                         Text("CS2 文件访问权限", style = SectionTitleStyle)
@@ -248,7 +305,7 @@ fun LibraryScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        ShioriButton(onClick = onRequestStorageAccess) { Text("前往授权") }
+                        ShioriButton(onClick = { onRequestStorageAccess(null) }) { Text("前往授权") }
                     }
                 }
             }
@@ -256,11 +313,22 @@ fun LibraryScreen(
                 item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                     EmptyState(
                         if (snapshot.games.isEmpty()) {
-                            "还没有游戏。点击右上角 + 选择总目录或单独的游戏文件夹。"
+                            "选择总目录批量导入，或用右上角的 + 添加单个游戏。"
+                        } else if (favoritesOnly && snapshot.games.none { it.settings.favorite }) {
+                            "长按游戏卡片，开启「收藏游戏」并保存。"
                         } else {
                             "没有符合当前筛选条件的游戏。"
                         },
                     )
+                }
+                item(key = "empty-action", span = { GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        if (searching) {
+                            ShioriOutlinedButton(onClick = ::resetFilters) { Text("重置筛选") }
+                        } else {
+                            ShioriButton(onClick = { onChooseDirectory(ScanMode.RECURSIVE) }) { Text("选择游戏目录") }
+                        }
+                    }
                 }
             }
             items(games, key = { it.id }) { game ->
@@ -268,7 +336,7 @@ fun LibraryScreen(
                     game,
                     snapshot.settings.posterMode,
                     snapshot.settings.adultProtection,
-                    onClick = { viewModel.launchGame(game) },
+                    onClick = { play(game) },
                     onLongClick = { onManageGame(game) },
                 )
             }
@@ -309,6 +377,11 @@ private fun GameCard(
             Box(Modifier.fillMaxWidth().aspectRatio(if (posterMode) 0.75f else 1f)) {
                 GameArtwork(game, adultProtection, Modifier.fillMaxSize(), posterMode)
                 Box(Modifier.align(Alignment.TopStart).padding(Space.sm)) { EngineBadge(game.engine) }
+                if (game.settings.favorite) {
+                    Icon(Icons.Rounded.Star, "已收藏", Modifier.align(Alignment.TopEnd).padding(Space.sm)
+                        .background(Color(0xB018232A), RoundedCornerShape(50)).padding(Space.xs).size(18.dp),
+                        tint = Color(0xFFFFDB75))
+                }
                 if (!game.available) {
                     Surface(
                         Modifier.align(Alignment.BottomCenter).padding(Space.sm),
@@ -340,7 +413,8 @@ private fun GameCard(
 
 @Composable
 private fun RecentGameCard(game: GameEntry, adultProtection: Boolean, onPlay: () -> Unit) {
-    val cover = rememberArtwork(game.coverPath)
+    val cover = if (adultProtection && game.coverSensitive) null else rememberArtwork(game.coverPath, revision = game.artworkRevision)
+    val compact = windowSize().width < 400.dp || LocalDensity.current.fontScale > 1.25f
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.985f else 1f, label = "hero-press")
@@ -352,25 +426,25 @@ private fun RecentGameCard(game: GameEntry, adultProtection: Boolean, onPlay: ()
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(180.dp)
+            .heightIn(min = 166.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(Radius.hero)),
         color = heroBase,
         interactionSource = interaction,
         onClick = onPlay,
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth()) {
             if (cover != null) {
                 Image(
                     cover,
                     null,
-                    Modifier.fillMaxSize().blur(20.dp),
+                    Modifier.matchParentSize().blur(20.dp),
                     contentScale = ContentScale.Crop,
                     alpha = 0.55f,
                 )
             }
-            Box(Modifier.fillMaxSize().background(heroBase.copy(alpha = 0.55f)))
-            Row(Modifier.fillMaxSize().padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.matchParentSize().background(heroBase.copy(alpha = 0.55f)))
+            Row(Modifier.fillMaxWidth().padding(Space.lg), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     EngineBadge(game.engine)
                     Spacer(Modifier.height(Space.md))
@@ -382,7 +456,7 @@ private fun RecentGameCard(game: GameEntry, adultProtection: Boolean, onPlay: ()
                     Text(
                         game.displayTitle,
                         color = Color.White,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -394,8 +468,10 @@ private fun RecentGameCard(game: GameEntry, adultProtection: Boolean, onPlay: ()
                         style = SupportingTextStyle,
                     )
                 }
-                Spacer(Modifier.width(Space.md))
-                GameArtwork(game, adultProtection, Modifier.width(88.dp).height(118.dp))
+                if (!compact) {
+                    Spacer(Modifier.width(Space.md))
+                    GameArtwork(game, adultProtection, Modifier.width(88.dp).height(118.dp))
+                }
                 Spacer(Modifier.width(Space.sm))
                 // The hero already launches on tap; this button is the explicit
                 // affordance, so it gets a filled container rather than a bare icon.

@@ -7,12 +7,15 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.galplayer.launcher.artwork.ArtworkCache
@@ -21,6 +24,8 @@ import org.galplayer.launcher.cover.CoverCandidate
 import org.galplayer.launcher.cover.CoverSearchClient
 import org.galplayer.launcher.model.CoverOrigin
 import org.galplayer.launcher.data.LauncherStore
+import org.galplayer.launcher.data.SaveLocations
+import org.galplayer.launcher.model.EngineType
 import org.galplayer.launcher.diagnostics.DiagnosticsExporter
 import org.galplayer.launcher.launch.GameLauncher
 import org.galplayer.launcher.model.GameEntry
@@ -36,7 +41,6 @@ import org.galplayer.launcher.scan.ScanBatch
 import org.galplayer.launcher.settings.TranslationController
 import org.galplayer.launcher.settings.TranslationSnapshot
 import org.majiro.player.AppearanceSettings
-import java.util.concurrent.ConcurrentHashMap
 
 data class OperationState(
     val scanning: Boolean = false,
@@ -67,7 +71,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val translationMutable = MutableStateFlow(translationController.load())
     private var coverSearchJob: Job? = null
     private var coverBatchJob: Job? = null
-    private val coverWriteLocks = ConcurrentHashMap<String, Any>()
+    private val artworkLock = Any()
+    private var scanJob: Job? = null
 
     private enum class CoverFetchOutcome { SAVED, NO_MATCH, FAILED, UNCHANGED }
 
@@ -84,13 +89,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val singleGameMissing: StateFlow<String?> = pendingSingleUri.asStateFlow()
     val translation: StateFlow<TranslationSnapshot> = translationMutable.asStateFlow()
 
-    init {
-        if (store.roots.value.isNotEmpty()) refresh(refreshAutomaticCovers = false)
-    }
-
     fun scanFolder(uri: String, mode: ScanMode) {
-        if (operation.value.scanning) return
-        viewModelScope.launch {
+        val previous = scanJob
+        scanJob = viewModelScope.launch {
+            previous?.join()
             setOperation { it.copy(scanning = true, message = null) }
             try {
                 val root = ScanRoot(uri, mode == ScanMode.RECURSIVE)
@@ -100,13 +102,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     return@launch
                 }
                 store.addRoot(root)
-                val added = mergeBatch(batch)
+                val added = mergeBatch(batch, explicitScan = true)
                 val removed = removeMissingGames(batch.games.map { it.id }.toSet())
                 if (store.settings.value.autoCover) {
                     batch.games.forEach { game ->
                         store.games.value.firstOrNull {
                             it.id == game.id && it.coverOrigin != CoverOrigin.MANUAL &&
-                                (it.coverPath == null || it.coverOrigin == CoverOrigin.LOCAL || it.coverOrigin == CoverOrigin.AUTOMATIC)
+                                (it.coverPath == null || it.coverOrigin == CoverOrigin.AUTOMATIC)
                         }?.let { fetchAutomatic(it) }
                     }
                 }
@@ -127,14 +129,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refresh(refreshAutomaticCovers: Boolean = true) {
-        if (operation.value.scanning) return
+        if (scanJob?.isActive == true) return
         val roots = store.roots.value
         if (roots.isEmpty()) {
-            setOperation { it.copy(message = "请先添加游戏目录") }
+            if (refreshAutomaticCovers) setOperation { it.copy(message = "请先添加游戏目录") }
             return
         }
-        viewModelScope.launch {
-            setOperation { it.copy(scanning = true, message = null) }
+        scanJob = viewModelScope.launch {
+            setOperation { it.copy(scanning = true) }
             var added = 0
             var unreadable = 0
             var failed = 0
@@ -147,7 +149,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         added += mergeBatch(batch)
                         unreadable += batch.unreadable
                         foundIds += batch.games.map { it.id }
-                        scannedRoots += root.uri
+                        if (batch.unreadable == 0) scannedRoots += root.uri
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
@@ -161,7 +163,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     emptyList()
                 }
-                setOperation {
+                if (refreshAutomaticCovers || added + removed + failed + unreadable > 0) setOperation {
                     it.copy(message = "刷新完成，新增 $added 个；$unreadable 个目录不可读，$failed 个根目录扫描失败" +
                         (if (removed > 0) "；自动清理 $removed 个已删除目录" else "") +
                         coverOutcomeSummary(coverOutcomes))
@@ -174,21 +176,81 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private suspend fun removeMissingGames(foundIds: Set<String>): Int {
         val missing = scanner.missingGameIds(store.games.value.filter { it.id !in foundIds })
-        val removed = store.removeGames(missing)
-        withContext(Dispatchers.IO) { removed.forEach { artwork.clearFor(it.id) } }
-        return removed.size
+        if (missing.isEmpty()) return 0
+        return withContext(Dispatchers.IO) {
+            synchronized(artworkLock) {
+                val removed = store.removeGames(missing)
+                removed.forEach { artwork.clearFor(it.id) }
+                removed.size
+            }
+        }
     }
 
     fun launchGame(game: GameEntry) {
+        if (transferring.value) {
+            showMessage("正在迁移存档，请稍后启动")
+            return
+        }
         when (val result = gameLauncher.launch(game, store.settings.value)) {
             LaunchOutcome.Dispatched -> Unit
-            LaunchOutcome.StoragePermissionRequired -> setOperation { it.copy(message = "CS2 需要文件访问权限，请在设置中授权后重试") }
+            LaunchOutcome.StoragePermissionRequired -> setOperation { it.copy(message = "此存储方式需要文件访问权限，请在设置中授权后重试") }
             is LaunchOutcome.Failed -> setOperation { it.copy(message = "启动失败：${result.detail}") }
         }
     }
 
-    fun hasStorageAccess(): Boolean = gameLauncher.hasStorageAccess()
+    fun hasStorageAccess(write: Boolean = false): Boolean = gameLauncher.hasStorageAccess(write)
     fun storagePermissionIntent() = gameLauncher.storagePermissionIntent()
+    fun gameById(id: String) = store.games.value.firstOrNull { it.id == id }
+
+    fun requiresStorage(game: GameEntry): Boolean {
+        val isolated = game.settings.isolated && (BuildConfig.DEBUG || store.settings.value.advanced)
+        val external = game.settings.gameFolderSaves && !isolated
+        return (game.engine == EngineType.CATSYSTEM2 || external) && !hasStorageAccess(external)
+    }
+
+    data class SavePreview(val game: GameEntry, val locations: SaveLocations, val plan: SaveLocations.Plan)
+    private val transferring = MutableStateFlow(false)
+    val migrating = transferring.asStateFlow()
+    private val savePreviewMutable = MutableStateFlow<SavePreview?>(null)
+    val savePreview = savePreviewMutable.asStateFlow()
+    private val saveNoticeMutable = MutableStateFlow<Pair<String, String>?>(null)
+    val saveNotice = saveNoticeMutable.asStateFlow()
+
+    fun dismissMigration() { savePreviewMutable.value = null }
+
+    fun migration(game: GameEntry, toGame: Boolean, confirmed: SavePreview? = null) {
+        if (!transferring.compareAndSet(false, true)) return
+        savePreviewMutable.value = null
+        saveNoticeMutable.value = null
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val locations = gameLauncher.saveLocations(game)
+                    if (confirmed == null) {
+                        SavePreview(game, locations, locations.preview(toGame))
+                    } else {
+                        require(game.id == confirmed.game.id && locations.internal == confirmed.locations.internal &&
+                                locations.external == confirmed.locations.external && confirmed.plan.toGame == toGame) {
+                            "目标路径已变化，请重新检查"
+                        }
+                        locations.migrate(confirmed.plan)
+                        confirmed
+                    }
+                }
+                when {
+                    result.plan.names.isEmpty() -> saveNoticeMutable.value = game.id to "没有可迁移的差异文件"
+                    confirmed == null -> savePreviewMutable.value = result
+                    else -> saveNoticeMutable.value = game.id to "迁移完成，已校验 ${result.plan.names.size} 个文件。源存档保留。"
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                saveNoticeMutable.value = game.id to ("迁移失败 · " + (error.message ?: "请检查存档目录"))
+            } finally {
+                transferring.value = false
+            }
+        }
+    }
 
     fun updateSettings(transform: (GlobalSettings) -> GlobalSettings) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -214,8 +276,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun removeGame(game: GameEntry) {
         viewModelScope.launch(Dispatchers.IO) {
-            store.removeGame(game.id)
-            artwork.clearFor(game.id)
+            synchronized(artworkLock) {
+                store.removeGame(game.id)
+                artwork.clearFor(game.id)
+            }
             setOperation { it.copy(message = "已移出游戏库，游戏文件与存档未改动") }
         }
     }
@@ -231,7 +295,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 val path = artwork.importCover(game.id, uri)
                 if (path != null) {
                     store.updateGame(game.id) {
-                        it.copy(coverPath = path, coverSensitive = false, coverOrigin = CoverOrigin.MANUAL)
+                        it.copy(coverPath = path, coverSensitive = false, coverOrigin = CoverOrigin.MANUAL,
+                            artworkRevision = it.artworkRevision + 1)
                     }
                     setOperation { it.copy(message = "封面已更新") }
                 } else {
@@ -251,6 +316,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     val extracted = artwork.extractLocal(game.id, metadata)
                     store.updateGame(game.id) {
                         it.copy(
+                            artworkRevision = it.artworkRevision + 1,
                             title = metadata.title,
                             coverPath = extracted.coverPath,
                             iconPath = extracted.iconPath,
@@ -265,13 +331,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun restoreDefaultArtwork(game: GameEntry) {
-        viewModelScope.launch(Dispatchers.IO) {
-            artwork.clearFor(game.id)
-            store.updateGame(game.id) {
-                it.copy(coverPath = null, iconPath = null, coverSensitive = false, coverOrigin = CoverOrigin.NONE)
-            }
-            reextractWithOrigin(game, CoverOrigin.LOCAL)
-        }
+        reextractWithOrigin(game, CoverOrigin.LOCAL)
     }
 
     fun openCoverSearch(game: GameEntry) {
@@ -290,10 +350,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun searchCovers(query: String) {
         if (query.isBlank()) return
         coverSearchJob?.cancel()
-        coverSearchJob = viewModelScope.launch(Dispatchers.IO) {
-            coverSearchMutable.update { it.copy(query = query, loading = true, error = null) }
+        coverSearchMutable.update { it.copy(query = query, loading = true, results = emptyList(), error = null) }
+        coverSearchJob = viewModelScope.launch {
             try {
-                val report = covers.searchDetailed(query, store.settings.value.coverPriority)
+                val report = withContext(Dispatchers.IO) {
+                    covers.searchDetailed(query, store.settings.value.coverPriority)
+                }
                 val error = when {
                     report.results.isEmpty() && report.failures.isNotEmpty() ->
                         "封面源连接失败：${report.failures.joinToString("；")}"
@@ -312,18 +374,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun selectCover(candidate: CoverCandidate) {
         val gameId = coverSearchMutable.value.gameId ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        coverSearchJob?.cancel()
+        coverSearchJob = viewModelScope.launch {
             coverSearchMutable.update { it.copy(loading = true, error = null) }
             try {
-                val bytes = covers.download(candidate.url)
-                coverWrite(gameId) {
-                    val path = artwork.saveCover(gameId, bytes)
-                    if (path == null) throw IllegalStateException("图片解码失败")
-                    store.updateGame(gameId) {
-                        it.copy(coverPath = path, coverSensitive = candidate.sensitive, coverOrigin = CoverOrigin.MANUAL)
+                withContext(Dispatchers.IO) {
+                    val bytes = covers.download(candidate.url)
+                    ensureActive()
+                    coverWrite(gameId) {
+                        val path = artwork.saveCover(gameId, bytes) ?: error("图片解码失败")
+                        store.updateGame(gameId) {
+                            it.copy(coverPath = path, coverSensitive = candidate.sensitive, coverOrigin = CoverOrigin.MANUAL,
+                                artworkRevision = it.artworkRevision + 1)
+                        }
                     }
                 }
-                closeCoverSearch()
+                coverSearchMutable.value = CoverSearchState()
                 setOperation { it.copy(message = "封面已下载并保存") }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -360,11 +426,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun clearArtworkCache() {
+        cancelCoverBatch()
         viewModelScope.launch(Dispatchers.IO) {
-            artwork.clearAll()
-            store.putGames(store.games.value.map {
-                it.copy(coverPath = null, iconPath = null, coverSensitive = false, coverOrigin = CoverOrigin.NONE)
-            })
+            synchronized(artworkLock) {
+                artwork.clearAll()
+                store.clearArtwork()
+            }
             setOperation { it.copy(message = "启动器封面与图标缓存已清理") }
         }
     }
@@ -379,19 +446,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
                 translationController.save(store.settings.value.textMode, snapshot)
-                translationMutable.value = snapshot.copy(models = translationMutable.value.models)
+                translationMutable.update { snapshot.copy(models = it.models, modelSource = it.modelSource, fetching = it.fetching) }
                 setOperation { it.copy(message = "翻译服务设置已加密保存") }
             }.onFailure { error -> setOperation { it.copy(message = error.message ?: "翻译设置保存失败") } }
         }
     }
 
     fun fetchTranslationModels(snapshot: TranslationSnapshot) {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
+        if (translationMutable.value.fetching) return
+        viewModelScope.launch {
+            translationMutable.update { it.copy(fetching = true) }
+            try {
                 val models = translationController.fetchModels(snapshot.url, snapshot.key)
-                translationMutable.update { it.copy(url = snapshot.url, key = snapshot.key, models = models) }
+                translationMutable.update { it.copy(modelSource = snapshot.url, models = models) }
                 setOperation { it.copy(message = "已读取 ${models.size} 个模型") }
-            }.onFailure { error -> setOperation { it.copy(message = error.message ?: "模型读取失败") } }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                setOperation { it.copy(message = error.message ?: "模型读取失败") }
+            } finally {
+                translationMutable.update { it.copy(fetching = false) }
+            }
         }
     }
 
@@ -440,16 +515,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         setOperation { it.copy(message = message) }
     }
 
-    private suspend fun mergeBatch(batch: ScanBatch): Int = withContext(Dispatchers.IO) {
-        val before = store.games.value.associateBy { it.id }
-        val added = batch.games.count { it.id !in before }
-        store.upsertGames(batch.games)
+    private suspend fun mergeBatch(batch: ScanBatch, explicitScan: Boolean = false): Int = withContext(Dispatchers.IO) {
+        val added = store.upsertGames(batch.games, explicitScan)
         batch.games.forEach { game ->
-            val current = store.games.value.firstOrNull { it.id == game.id } ?: return@forEach
-            if (current.coverPath != null && current.iconPath != null) return@forEach
             val local = batch.metadata[game.id] ?: return@forEach
-            runCatching {
-                val extracted = artwork.extractLocal(game.id, local)
+            coverWrite(game.id) {
+                val current = gameById(game.id) ?: return@coverWrite
+                val needCover = current.coverPath == null && local.banner != null
+                val needIcon = current.iconPath == null && local.icon != null
+                if (!needCover && !needIcon) return@coverWrite
+                val extracted = runCatching {
+                    artwork.extractLocal(game.id, local, needCover, needIcon)
+                }.getOrNull() ?: return@coverWrite
                 store.updateGame(game.id) {
                     it.copy(
                         coverPath = it.coverPath ?: extracted.coverPath,
@@ -470,7 +547,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         it.coverOrigin != CoverOrigin.MANUAL && (it.coverPath == null || it.coverOrigin == CoverOrigin.AUTOMATIC)
     }
 
-    private suspend fun fetchAutomatic(game: GameEntry): CoverFetchOutcome {
+    private suspend fun fetchAutomatic(game: GameEntry): CoverFetchOutcome = withContext(Dispatchers.IO) {
         try {
             val settings = store.settings.value
             val productId = TitleNormalizer.productId(game.documentId)
@@ -479,27 +556,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 .filter { it.isNotBlank() }.distinct()
             val candidate = queries.firstNotNullOfOrNull { query ->
                 covers.bestAutomatic(query, settings.coverPriority, settings.adultProtection)
-            } ?: return CoverFetchOutcome.NO_MATCH
+            } ?: return@withContext CoverFetchOutcome.NO_MATCH
             val bytes = covers.download(candidate.url)
+            currentCoroutineContext().ensureActive()
             var saved = false
             coverWrite(game.id) {
                 val current = store.games.value.firstOrNull { it.id == game.id } ?: return@coverWrite
-                if (current.coverOrigin == CoverOrigin.MANUAL || current.coverPath != game.coverPath) return@coverWrite
+                if (current.coverOrigin == CoverOrigin.MANUAL || current.coverPath != game.coverPath ||
+                    current.artworkRevision != game.artworkRevision) return@coverWrite
                 val path = artwork.saveCover(game.id, bytes) ?: throw IllegalStateException("图片解码或保存失败")
                 store.updateGame(game.id) {
                     if (it.coverOrigin == CoverOrigin.MANUAL || it.coverPath != game.coverPath) {
                         it
                     } else {
-                        it.copy(coverPath = path, coverSensitive = candidate.sensitive, coverOrigin = CoverOrigin.AUTOMATIC)
+                        it.copy(coverPath = path, coverSensitive = candidate.sensitive, coverOrigin = CoverOrigin.AUTOMATIC,
+                            artworkRevision = it.artworkRevision + 1)
                     }
                 }
                 saved = true
             }
-            return if (saved) CoverFetchOutcome.SAVED else CoverFetchOutcome.UNCHANGED
+            if (saved) CoverFetchOutcome.SAVED else CoverFetchOutcome.UNCHANGED
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            return CoverFetchOutcome.FAILED
+            CoverFetchOutcome.FAILED
         }
     }
 
@@ -516,14 +596,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun <T> coverWrite(gameId: String, block: () -> T): T =
-        synchronized(coverWriteLocks.getOrPut(gameId) { Any() }, block)
-
-    private fun setOperation(transform: (OperationState) -> OperationState) {
-        operation.value = transform(operation.value)
+    private fun coverWrite(gameId: String, block: () -> Unit) {
+        synchronized(artworkLock) {
+            if (gameById(gameId) != null) block()
+        }
     }
 
-    private inline fun <T> MutableStateFlow<T>.update(transform: (T) -> T) {
-        value = transform(value)
+    private fun setOperation(transform: (OperationState) -> OperationState) {
+        operation.update(transform)
     }
 }

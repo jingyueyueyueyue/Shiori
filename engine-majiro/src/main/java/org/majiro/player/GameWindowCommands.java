@@ -7,7 +7,7 @@ final class GameWindowCommands {
     private static final AtomicInteger pending=new AtomicInteger();
     private GameWindowCommands(){}
     static void request(int command){
-        if(command!=1&&command!=3&&command!=99)
+        if(command!=1&&command!=3&&command!=99&&!(command>=50000&&command<=60001))
             throw new IllegalArgumentException("window menu command");
         pending.set(command);
     }

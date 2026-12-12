@@ -66,6 +66,14 @@ def main():
         else:
             raise AssertionError('Same-length corrupt library was accepted')
     sync.BASELINE = original_baseline
+    if sync.RECEIPT.is_file():
+        import json
+        pins = json.loads(sync.RECEIPT.read_text(encoding='utf8'))
+        public = sync.public_receipt(pins)
+        assert not {'source', 'native_apk', 'evidence', 'changed'}.intersection(public)
+        assert 'build_receipt' not in public['build_provenance']
+        assert sync.public_receipt(public) == public
+        sync.verify_baseline(pins)
     print('CS2 complete host merge, conflict preservation and payload pin checks passed')
 
 

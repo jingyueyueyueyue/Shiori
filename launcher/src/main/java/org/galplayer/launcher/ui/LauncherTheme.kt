@@ -2,13 +2,16 @@ package org.galplayer.launcher.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -73,9 +76,28 @@ fun LauncherTheme(mode: ThemeMode, palette: ThemePalette, content: @Composable (
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val primary = Color(if (dark) palette.darkPrimary else palette.lightPrimary)
-    val secondary = Color(palette.secondary)
-    val tertiary = Color(palette.tertiary)
+    MaterialTheme(
+        colorScheme = remember(dark, palette) { launcherColors(dark, palette) },
+        shapes = ShioriShapes,
+        typography = ShioriTypography,
+        content = content,
+    )
+}
+
+private fun accentColor(value: Long, dark: Boolean): Color {
+    val color = Color(value)
+    val target = if (dark) Color.White else Color.Black
+    for (step in 0..20) {
+        val candidate = lerp(color, target, step / 20f)
+        if (if (dark) candidate.luminance() >= .48f else candidate.luminance() <= .135f) return candidate
+    }
+    return target
+}
+
+internal fun launcherColors(dark: Boolean, palette: ThemePalette): ColorScheme {
+    val primary = accentColor(if (dark) palette.darkPrimary else palette.lightPrimary, dark)
+    val secondary = accentColor(palette.secondary, dark)
+    val tertiary = accentColor(palette.tertiary, dark)
 
     // Neutral ramp tinted very slightly toward the accent hue. A fixed
     // blue-grey page fought every warm palette: amber and mocha surfaces ended
@@ -83,9 +105,9 @@ fun LauncherTheme(mode: ThemeMode, palette: ThemePalette, content: @Composable (
     // and the accent in the same family while staying close to neutral, so
     // cards remain a calm resting surface and body text keeps its contrast.
     val background = if (dark) {
-        lerp(Color(0xFF0D0F13), primary, 0.05f)
+        lerp(Color(0xFF101114), primary, 0.045f)
     } else {
-        lerp(Color(0xFFF6F7FA), primary, 0.035f)
+        lerp(Color(0xFFFCFBFA), primary, 0.04f)
     }
     val surface = if (dark) {
         lerp(Color(0xFF171A20), primary, 0.05f)
@@ -95,21 +117,21 @@ fun LauncherTheme(mode: ThemeMode, palette: ThemePalette, content: @Composable (
     val surfaceVariant = if (dark) {
         lerp(Color(0xFF22262E), primary, 0.07f)
     } else {
-        lerp(Color(0xFFEEF0F4), primary, 0.06f)
+        lerp(Color(0xFFF8F7F6), primary, 0.065f)
     }
     val surfaceContainer = if (dark) {
         lerp(Color(0xFF1D2027), primary, 0.06f)
     } else {
-        lerp(Color(0xFFF2F3F7), primary, 0.05f)
+        lerp(Color(0xFFFAF9F8), primary, 0.045f)
     }
     // Outline / muted text used to inherit Material's default purple-grey,
     // which is why hairlines and captions drifted off-palette.
-    val outline = if (dark) Color(0xFF4A505B) else Color(0xFFB4BAC6)
-    val outlineVariant = if (dark) Color(0xFF2E333C) else Color(0xFFDDE1E9)
+    val outline = lerp(if (dark) Color(0xFF92969D) else Color(0xFF797A80), primary, .12f)
+    val outlineVariant = lerp(surface, outline, if (dark) .30f else .24f)
     val onSurface = if (dark) Color(0xFFEDEFF3) else Color(0xFF14171C)
     val onSurfaceVariant = if (dark) Color(0xFFA3AAB7) else Color(0xFF555C69)
 
-    val colorScheme = if (dark) darkColorScheme(
+    val scheme = if (dark) darkColorScheme(
         primary = primary,
         onPrimary = lerp(primary, Color.Black, 0.82f),
         primaryContainer = lerp(primary, surface, 0.78f),
@@ -119,6 +141,7 @@ fun LauncherTheme(mode: ThemeMode, palette: ThemePalette, content: @Composable (
         secondaryContainer = lerp(secondary, surface, 0.78f),
         onSecondaryContainer = lerp(secondary, Color.White, 0.55f),
         tertiary = tertiary,
+        onTertiary = lerp(tertiary, Color.Black, 0.82f),
         tertiaryContainer = lerp(tertiary, surface, 0.78f),
         onTertiaryContainer = lerp(tertiary, Color.White, 0.55f),
         background = background,
@@ -140,6 +163,7 @@ fun LauncherTheme(mode: ThemeMode, palette: ThemePalette, content: @Composable (
         secondaryContainer = lerp(secondary, Color.White, 0.86f),
         onSecondaryContainer = lerp(secondary, Color.Black, 0.55f),
         tertiary = tertiary,
+        onTertiary = Color.White,
         tertiaryContainer = lerp(tertiary, Color.White, 0.86f),
         onTertiaryContainer = lerp(tertiary, Color.Black, 0.55f),
         background = background,
@@ -152,10 +176,17 @@ fun LauncherTheme(mode: ThemeMode, palette: ThemePalette, content: @Composable (
         outline = outline,
         outlineVariant = outlineVariant,
     )
-    MaterialTheme(
-        colorScheme = colorScheme,
-        shapes = ShioriShapes,
-        typography = ShioriTypography,
-        content = content,
+    // Dialogs, popup menus, sheets and snackbars use different Material surface roles.
+    return scheme.copy(
+        surfaceTint = primary,
+        surfaceContainerLowest = background,
+        surfaceContainerLow = surface,
+        surfaceContainerHigh = lerp(surface, primary, if (dark) .07f else .02f),
+        surfaceContainerHighest = surfaceVariant,
+        surfaceBright = if (dark) surfaceVariant else Color.White,
+        surfaceDim = if (dark) background else lerp(background, Color.Black, .08f),
+        inverseSurface = onSurface,
+        inverseOnSurface = surface,
+        inversePrimary = accentColor(if (dark) palette.lightPrimary else palette.darkPrimary, !dark),
     )
 }

@@ -59,6 +59,8 @@ public final class GameBridge {
     private static final java.util.concurrent.atomic.AtomicInteger gameButtons=
         new java.util.concurrent.atomic.AtomicInteger();
     private static File gameFiles;
+    static PcSaveDirectory pcSaves;
+    private static boolean openingProgress;
     private static SaveMigration saveMigration;
     private static SaveObjectCatalog saveObjectCatalog;
     private static PspSavedataStore pspSavedata;
@@ -250,9 +252,30 @@ public final class GameBridge {
                 savePrefix="diagnostic-saves/"+namespace+"/games/";
             }
         }
-        gameFiles = new File(context.getFilesDir(), savePrefix + identity+(textMode.equals("local")?"":"/original"));
+        File namespace = new File(context.getFilesDir(), savePrefix);
+        String selected = activity.getIntent().getStringExtra("majiro_save_base");
+        boolean regular = savePrefix.equals("games/") && !assetMode;
+        File nativeRoot = new File(namespace, identity);
+        if (regular && selected != null) {
+            nativeRoot = new File(selected).getCanonicalFile();
+            if (!nativeRoot.isDirectory() || !nativeRoot.canWrite())
+                throw new IllegalStateException("The selected game save directory is unavailable");
+            namespace = new File(nativeRoot, "Shiori");
+            if (!namespace.getCanonicalFile().equals(namespace)) throw new IllegalStateException("Invalid save directory");
+        }
+        File base = new File(namespace, identity);
+        File original = new File(base, "original");
+        if (!base.getCanonicalFile().getParentFile().equals(namespace.getCanonicalFile()) ||
+                !original.getCanonicalFile().getParentFile().equals(base.getCanonicalFile()))
+            throw new IllegalStateException("Invalid save partition");
+        gameFiles = textMode.equals("local") ? base : original;
         if (!gameFiles.isDirectory() && !gameFiles.mkdirs()) throw new IllegalStateException("save directory");
-        File companion=new File(context.getFilesDir(),savePrefix+identity+(textMode.equals("local")?"/original":""));
+        File companion = textMode.equals("local") ? original : base;
+        String pcGame = activity.getIntent().getStringExtra("majiro_pc_game");
+        pcSaves = regular ? new PcSaveDirectory(nativeRoot, pcGame == null ? null : new File(pcGame), selected != null) : null;
+        openingProgress = pcSaves != null && (selected != null || pcSaves.hasProgress());
+        if (openingProgress) GameWindowCommands.request(60001);
+        if (selected == null && !openingProgress && pcSaves != null && pcSaves.slots().length == 0) pcSaves = null;
         saveMigration=new SaveMigration(gameFiles,companion);
         if(saveObjectCatalog!=null)saveObjectCatalog.close();
         saveObjectCatalog=new SaveObjectCatalog(gameFiles);
@@ -261,7 +284,7 @@ public final class GameBridge {
             String key=entry.id.length()>=24?entry.id.substring(0,24):entry.id;
             saveTitles.put(locations.getString(key,key),entry.title);
         }
-        pspSavedata=new PspSavedataStore(new File(context.getFilesDir(),savePrefix),gameFiles,saveTitles);
+        pspSavedata=new PspSavedataStore(namespace,gameFiles,saveTitles);
         DiagnosticLog.write("game","source="+tree+" root="+rootId+" storage="+identity+" requested="+requestedTextMode+" text="+textMode);
         DiagnosticLog.write("runtime","startup phase=java_open elapsed_ms="+
             (android.os.SystemClock.elapsedRealtime()-openBegan));
@@ -328,11 +351,20 @@ public final class GameBridge {
         return buttons|(keys<<16)|(menu<<32)|(error<<48);
     }
     public static void reportWindowMenuResult(String result){
-        if("queued".equals(result))return;
+        boolean startup = openingProgress;
+        openingProgress = false;
+        if ("queued".equals(result) || (startup && ("pc-progress".equals(result) || "pc-empty".equals(result)))) return;
+        String message = switch (result) {
+            case "pc-story" -> "已读取 PC 剧情存档";
+            case "pc-progress" -> "已读取 PC 鉴赏与已读记录";
+            case "pc-empty" -> "当前存档目录中未找到对应原版文件";
+            case "pc-failed" -> "无法读取 PC 存档，请检查游戏版本、补丁和当前场景";
+            default -> "当前页面暂时无法打开这个游戏菜单";
+        };
         Context current=context;
         if(current instanceof Activity)((Activity)current).runOnUiThread(()->{
             if(!((Activity)current).isFinishing())
-                android.widget.Toast.makeText(current,"当前页面暂时无法打开这个游戏菜单",
+                android.widget.Toast.makeText(current,message,
                     android.widget.Toast.LENGTH_SHORT).show();
         });
     }
@@ -1290,6 +1322,15 @@ public final class GameBridge {
     }
 
     public static String storage(String request) throws Exception {
+        if (request.equals("pc_write_failed")) {
+            Context owner = context;
+            if (owner instanceof Activity) ((Activity)owner).runOnUiThread(() ->
+                android.widget.Toast.makeText(owner, "Shiori 存档已保存，原版格式写回失败，详见诊断记录",
+                    android.widget.Toast.LENGTH_LONG).show());
+            return "OK";
+        }
+        if (request.equals("pc_enabled")) return ((Activity)context).getIntent().hasExtra("majiro_save_base") ? "yes" : "no";
+        if (request.startsWith("pc_")) return pcSaves == null ? "missing" : pcSaves.request(request);
         if(request.equals("psp_savedata_catalog"))return "OK data\n"+pspSavedata.catalog();
         if(request.startsWith("psp_savedata_read ")){
             String[] fields=request.split(" ",-1);

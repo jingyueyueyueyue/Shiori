@@ -1,10 +1,14 @@
 package org.galplayer.launcher.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -30,15 +34,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.galplayer.launcher.LauncherViewModel
@@ -51,7 +59,7 @@ fun LauncherApp(
     onChooseDirectory: (ScanMode) -> Unit,
     onChooseCover: (GameEntry) -> Unit,
     onExportDiagnostics: () -> Unit,
-    onRequestStorageAccess: () -> Unit,
+    onRequestStorageAccess: (GameEntry?) -> Unit,
     onImportFont: () -> Unit,
 ) {
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
@@ -59,11 +67,13 @@ fun LauncherApp(
     val coverSearch by viewModel.coverSearch.collectAsStateWithLifecycle()
     val singleMissing by viewModel.singleGameMissing.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var managedGameId by remember { mutableStateOf<String?>(null) }
+    val tabs = rememberSaveableStateHolder()
+    var managedGameId by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler(selectedTab != 0) { selectedTab = 0 }
     val snackbar = remember { SnackbarHostState() }
-    val configuration = LocalConfiguration.current
+    val window = windowSize()
     val rail = !snapshot.settings.alwaysBottomNavigation &&
-        (configuration.screenWidthDp >= 840 || (configuration.screenWidthDp >= 600 && configuration.screenWidthDp > configuration.screenHeightDp))
+        (window.width >= 840.dp || (window.width >= 600.dp && window.width > window.height))
     val managedGame = snapshot.games.firstOrNull { it.id == managedGameId }
 
     LaunchedEffect(snapshot.message) {
@@ -74,6 +84,14 @@ fun LauncherApp(
     }
 
     LauncherTheme(snapshot.settings.themeMode, snapshot.settings.themePalette) {
+        val view = LocalView.current
+        val light = MaterialTheme.colorScheme.background.luminance() > .5f
+        SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            val bars = WindowCompat.getInsetsController(window, view)
+            bars.isAppearanceLightStatusBars = light
+            bars.isAppearanceLightNavigationBars = light
+        }
         // Both navigations share one set of item colours so the selected tab
         // reads the same on the rail and on the bottom bar. The default
         // indicator is derived from `secondary`, which is an unrelated hue for
@@ -97,7 +115,8 @@ fun LauncherApp(
                 if (rail) {
                     NavigationRail(
                         modifier = Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding().padding(Space.md)
-                            .width(112.dp).clip(RoundedCornerShape(Radius.pill)),
+                            .width(if (window.width < 840.dp) 76.dp else 92.dp).clip(RoundedCornerShape(Radius.pill)),
+                        windowInsets = WindowInsets(0),
                         containerColor = ShioriTones.card,
                     ) {
                         NavigationRailItem(
@@ -126,8 +145,9 @@ fun LauncherApp(
                         if (!rail) {
                             NavigationBar(
                                 modifier = Modifier.navigationBarsPadding()
-                                    .padding(horizontal = 48.dp, vertical = Space.md)
-                                    .height(66.dp).clip(RoundedCornerShape(Radius.pill)),
+                                    .padding(horizontal = if (window.width < 400.dp) Space.lg else 48.dp, vertical = Space.md)
+                                    .height(if (window.height < 440.dp) 60.dp else 72.dp).clip(RoundedCornerShape(Radius.pill)),
+                                windowInsets = WindowInsets(0),
                                 containerColor = ShioriTones.card,
                                 tonalElevation = 0.dp,
                             ) {
@@ -149,37 +169,39 @@ fun LauncherApp(
                         }
                     },
                 ) { padding ->
-                    Box(Modifier.fillMaxSize().padding(padding)) {
-                        when (selectedTab) {
-                            0 -> LibraryScreen(snapshot, viewModel, onChooseDirectory,
-                                onManageGame = { managedGameId = it.id }, onRequestStorageAccess = onRequestStorageAccess)
-                            else -> SettingsScreen(snapshot, translation, viewModel, onRequestStorageAccess,
-                                onExportDiagnostics, onImportFont = onImportFont)
+                    Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+                        tabs.SaveableStateProvider(selectedTab) {
+                            when (selectedTab) {
+                                0 -> LibraryScreen(snapshot, viewModel, onChooseDirectory,
+                                    onManageGame = { managedGameId = it.id }, onRequestStorageAccess = onRequestStorageAccess)
+                                else -> SettingsScreen(snapshot, translation, viewModel, { onRequestStorageAccess(null) },
+                                    onExportDiagnostics, onImportFont = onImportFont)
+                            }
                         }
                     }
                 }
             }
         }
-    }
-
-    managedGame?.let { game ->
-        GameManagement(game, snapshot, viewModel, onChooseCover, onDismiss = { managedGameId = null })
-    }
-    if (coverSearch.gameId != null) {
-        CoverSearchDialog(coverSearch, snapshot.settings.adultProtection, viewModel)
-    }
-    singleMissing?.let { uri ->
-        AlertDialog(
-            onDismissRequest = viewModel::consumeSingleGameMissing,
-            title = { Text("当前文件夹未检测到游戏") },
-            text = { Text("可以改为扫描此文件夹的子目录，无需重新选择。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.consumeSingleGameMissing()
-                    viewModel.scanFolder(uri, ScanMode.RECURSIVE)
-                }) { Text("扫描子文件夹") }
-            },
-            dismissButton = { TextButton(onClick = viewModel::consumeSingleGameMissing) { Text("取消") } },
-        )
+        managedGame?.let { game ->
+            GameManagement(game, snapshot, viewModel, onChooseCover, { onRequestStorageAccess(null) },
+                onDismiss = { viewModel.dismissMigration(); managedGameId = null })
+        }
+        if (coverSearch.gameId != null) {
+            CoverSearchDialog(coverSearch, snapshot.settings.adultProtection, viewModel)
+        }
+        singleMissing?.let { uri ->
+            AlertDialog(
+                onDismissRequest = viewModel::consumeSingleGameMissing,
+                title = { Text("当前文件夹未检测到游戏") },
+                text = { Text("可以改为扫描此文件夹的子目录，无需重新选择。") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.consumeSingleGameMissing()
+                        viewModel.scanFolder(uri, ScanMode.RECURSIVE)
+                    }) { Text("扫描子文件夹") }
+                },
+                dismissButton = { TextButton(onClick = viewModel::consumeSingleGameMissing) { Text("取消") } },
+            )
+        }
     }
 }

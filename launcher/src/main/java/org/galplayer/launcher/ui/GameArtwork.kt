@@ -37,11 +37,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 @Composable
-fun rememberArtwork(source: String?, maximumSide: Int = 900): ImageBitmap? {
-    val localFile = if (source.isNullOrBlank() || source.startsWith("http://") || source.startsWith("https://")) null else File(source)
-    val modifiedAt = localFile?.lastModified() ?: 0L
-    val fileLength = localFile?.length() ?: 0L
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, source, modifiedAt, fileLength) {
+fun rememberArtwork(source: String?, maximumSide: Int = 900, revision: Long = 0): ImageBitmap? {
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, source, revision, maximumSide) {
+        value = null
         value = withContext(Dispatchers.IO) {
             if (source.isNullOrBlank()) return@withContext null
             runCatching {
@@ -72,9 +70,12 @@ fun GameArtwork(
     modifier: Modifier = Modifier,
     posterMode: Boolean = true,
 ) {
-    val cover = rememberArtwork(game.coverPath)
-    val icon = rememberArtwork(game.iconPath, 512)
-    val protected = adultProtection && game.coverSensitive
+    val protected = adultProtection && game.coverSensitive && (posterMode || game.iconPath == null)
+    val canBlur = android.os.Build.VERSION.SDK_INT >= 31
+    val cover = if ((posterMode || game.iconPath == null) && (!protected || canBlur)) {
+        rememberArtwork(game.coverPath, revision = game.artworkRevision)
+    } else null
+    val icon = if (cover == null && !protected) rememberArtwork(game.iconPath, 512, game.artworkRevision) else null
     val colors = MaterialTheme.colorScheme
     // Placeholder ramp stays inside one hue. Mixing primary, secondary and
     // tertiary produced the same muddy blend as the old page backdrop, and a

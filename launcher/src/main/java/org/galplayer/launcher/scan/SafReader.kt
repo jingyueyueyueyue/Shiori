@@ -28,7 +28,7 @@ class SafReader private constructor(
     fun directoryExists(tree: Uri, documentId: String): Boolean? {
         // ExternalStorageProvider may reject a missing child URI before query
         // reaches it. An accessible parent's listing establishes absence too.
-        val rootId = DocumentsContract.getTreeDocumentId(tree)
+        val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: return null
         val parentId = documentId.substringBeforeLast('/', "")
         if (parentId == rootId || parentId.startsWith("$rootId/")) {
             try {
@@ -37,9 +37,11 @@ class SafReader private constructor(
                 // Preserve the entry if neither the parent nor target is readable.
             }
         }
-        val document = DocumentsContract.buildDocumentUriUsingTree(tree, documentId)
         return try {
+            val document = DocumentsContract.buildDocumentUriUsingTree(tree, documentId)
             resolver.query(document, PROJECTION, null, null, null)?.use { cursor ->
+                if (cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
+                    cursor.extras.containsKey(DocumentsContract.EXTRA_ERROR)) return null
                 cursor.moveToFirst() && cursor.getString(cursor.getColumnIndexOrThrow(
                     DocumentsContract.Document.COLUMN_MIME_TYPE)) == DocumentsContract.Document.MIME_TYPE_DIR
             }
@@ -56,6 +58,8 @@ class SafReader private constructor(
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, documentId)
         val result = mutableListOf<SafDocument>()
         resolver.query(childrenUri, PROJECTION, null, null, null)?.use { cursor ->
+            if (cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
+                cursor.extras.containsKey(DocumentsContract.EXTRA_ERROR)) throw IOException("目录列表尚未完整加载")
             val idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
             val nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             val mimeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)

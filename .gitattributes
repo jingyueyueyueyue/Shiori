@@ -1,0 +1,4 @@
+# These assets are pinned byte-for-byte against the integrated Android package.
+engine-cs2/src/main/assets/third-party/** -text whitespace=cr-at-eol
+*.so binary
+*.jar binary

@@ -3,6 +3,7 @@ package org.catsystem2.player
 import org.galplayer.performance.FrameRateSampler
 import org.galplayer.performance.GpuUsage
 import org.galplayer.performance.SystemPerformanceSnapshot
+import java.util.Locale
 
 internal data class PerformanceSnapshot(
     val game: GamePerformance = GamePerformance(),
@@ -50,6 +51,58 @@ internal data class GamePerformance(
     val rasterNs: Long? = null,
     val detail: EngineHudSample? = null,
 )
+
+internal fun GamePerformance.describe(intervals: String?): String = buildString {
+    append("CS2")
+    if (!active) return@buildString
+    if (staticFrame) append("  静止画面")
+    logicTps?.let { append(String.format(Locale.ROOT, "  逻辑 %.1f TPS", it)) }
+    if (displayedFps != null && submittedFps != null) {
+        append(String.format(Locale.ROOT, "  提交 %.1f FPS", submittedFps))
+    }
+    if (!staticFrame && intervals != null) append("\n$intervals")
+    fun timing(label: String, value: Long?) {
+        if (value != null && value > 0) append(String.format(Locale.ROOT, "  %s %.2f ms", label, value / 1e6))
+    }
+    val now = System.nanoTime()
+    detail?.let { sample ->
+        if (now - sample.lastLogicAt in 0..1_500_000_000L) timing("逻辑", sample.logicNs)
+        if (now - sample.displayedAt in 0..1_500_000_000L) timing("排队至显示", sample.queueToDisplayNs)
+    }
+    timing("GPU 光栅", rasterNs)
+}
+
+/** Measure actual submit intervals. Idle waits never count as a burst of dropped frames. */
+internal class SubmissionIntervals {
+    private val values = LongArray(120)
+    private var count = 0
+    private var next = 0
+    private var last = 0L
+
+    @Synchronized fun record(now: Long) {
+        val elapsed = now - last
+        if (last == 0L || elapsed !in 1..500_000_000L) {
+            next = 0
+            count = 0
+        } else {
+            values[next] = elapsed
+            next = (next + 1) % values.size
+            count = minOf(count + 1, values.size)
+        }
+        last = now
+    }
+
+    fun summary(): String? {
+        val sorted = synchronized(this) {
+            if (count < 20 || System.nanoTime() - last > 500_000_000L) return null
+            values.copyOf(count)
+        }
+        sorted.sort()
+        val p95 = sorted[(sorted.size * 95 - 1) / 100]
+        return String.format(Locale.ROOT, "提交间隔 P95 %.1f ms  >50 ms %d/%d",
+            p95 / 1e6, sorted.count { it > 50_000_000L }, sorted.size)
+    }
+}
 
 internal class GameRateSampler {
     private val logic = FrameRateSampler()

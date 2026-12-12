@@ -29,7 +29,7 @@ class EngineDetector(private val reader: SafReader) {
                 name.endsWith(".arc") && name != "savedata.arc" && hasArcMagic(file) -> majiroScore += 110
                 (name == "majiro-game.json" || name == "majiro.env") -> majiroScore += 100
                 name.endsWith(".mjo") && hasMjoMagic(file) -> majiroScore += 105
-                name == "cs2-localization.json" -> cs2Score += 100
+                name == "cs2-localization.json" || name == "cs2-patches.json" -> cs2Score += 100
                 isCs2Startup(name) -> cs2Score += 115
                 name == "startup.xml" && hasStartupNodes(file) -> cs2Score += 100
             }

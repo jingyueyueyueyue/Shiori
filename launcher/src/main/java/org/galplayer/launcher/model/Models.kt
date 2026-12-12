@@ -61,6 +61,8 @@ data class PerGameSettings(
     val highQualityFont: Boolean? = null,
     val hudEnabled: Boolean? = null,
     val isolated: Boolean = false,
+    val favorite: Boolean = false,
+    val gameFolderSaves: Boolean = false,
 )
 
 data class GameEntry(
@@ -78,6 +80,7 @@ data class GameEntry(
     val lastPlayed: Long = 0L,
     val addedAt: Long = System.currentTimeMillis(),
     val settings: PerGameSettings = PerGameSettings(),
+    val artworkRevision: Long = 0,
 ) {
     val engine: EngineType get() = settings.engineOverride ?: detectedEngine
     val displayTitle: String get() = settings.customTitle?.takeIf { it.isNotBlank() } ?: title

@@ -2,24 +2,15 @@ package org.catsystem2.player
 
 import android.os.Bundle
 import android.util.Log
-import android.view.Gravity
 import android.view.Surface
 import android.view.View
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
-import android.widget.FrameLayout
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import java.util.Locale
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,35 +20,30 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.galplayer.performance.SystemPerformanceSampler
+import org.galplayer.performance.PerformanceOverlay
 
 class PlayerActivity : PlayerEngineActivity() {
     private val preferences by lazy { getSharedPreferences("performance_overlay", MODE_PRIVATE) }
-    private val margin by lazy { (8 * resources.displayMetrics.density).roundToInt() }
     private val completedTicks = AtomicLong()
     private val submittedFrames = AtomicLong()
     private val lastSubmitAt = AtomicLong()
     private val hudEpoch = AtomicLong()
     private val latestEngineSample = AtomicReference<Pair<Long, EngineHudSample>?>()
     private val gameRate = GameRateSampler()
-    private var monitorEnabled by mutableStateOf(false)
-    private var snapshot by mutableStateOf(PerformanceSnapshot())
+    private var monitorEnabled = false
     private var gameVisible = false
-    private var overlay: ComposeView? = null
-    private var position: Offset? = null
+    private var overlay: PerformanceOverlay? = null
+    @Volatile private var intervals: SubmissionIntervals? = null
     private var samplingJob: Job? = null
     private var performanceAction: Button? = null
 
     override fun onCreate(state: Bundle?) {
-        val x = preferences.getFloat("position_x", Float.NaN)
-        val y = preferences.getFloat("position_y", Float.NaN)
-        if (x in 0f..1f && y in 0f..1f) position = Offset(x, y)
         monitorEnabled = if (intent.hasExtra(EXTRA_HUD_ENABLED)) {
             intent.getBooleanExtra(EXTRA_HUD_ENABLED, false)
         } else {
             preferences.getBoolean("enabled", false)
         }
         super.onCreate(state)
-        playerRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeOverlay() }
         if (monitorEnabled) showOverlay()
     }
 
@@ -73,10 +59,7 @@ class PlayerActivity : PlayerEngineActivity() {
         if (gameVisible == visible) return
         gameVisible = visible
         resetGameSampling()
-        if (monitorEnabled) {
-            snapshot = snapshot.copy(game = GamePerformance())
-            placeOverlay()
-        }
+        overlay?.update(null, null, "FPS", "")
     }
 
     override fun onGameTickCompleted() {
@@ -84,11 +67,15 @@ class PlayerActivity : PlayerEngineActivity() {
     }
 
     override fun onGameFrameSubmitted() {
-        lastSubmitAt.set(System.nanoTime())
+        val now = System.nanoTime()
+        lastSubmitAt.set(now)
+        intervals?.record(now)
         submittedFrames.incrementAndGet()
     }
 
-    private fun toggleMonitor() {
+    override fun isMonitorEnabled(): Boolean = monitorEnabled
+
+    override fun toggleMonitor() {
         monitorEnabled = !monitorEnabled
         performanceAction?.setText(if (monitorEnabled) R.string.performance_hide else R.string.performance_show)
         preferences.edit().putBoolean("enabled", monitorEnabled).apply()
@@ -101,25 +88,14 @@ class PlayerActivity : PlayerEngineActivity() {
             samplingJob?.cancel()
             samplingJob = null
             view?.let(playerRoot::removeView)
-            snapshot = PerformanceSnapshot()
         }
     }
 
     private fun showOverlay() {
-        val view = ComposeView(this).apply {
-            setContent {
-                GamePerformanceOverlay(snapshot, onDrag = ::moveOverlay, onDrop = ::savePosition)
-            }
-            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeOverlay() }
-        }
+        val view = PerformanceOverlay(playerRoot)
         overlay = view
-        @Suppress("RtlHardcoded")
-        val params = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.LEFT)
-        params.setMargins(margin, margin, margin, margin)
-        playerRoot.addView(view, params)
         samplingJob = lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                snapshot = PerformanceSnapshot()
                 resetGameSampling()
                 setGameHudCollection(true)
                 try {
@@ -130,7 +106,11 @@ class PlayerActivity : PlayerEngineActivity() {
                         delay(1_000)
                         val metrics = withContext(Dispatchers.IO) { sampler.sample() }
                         pollEngineSample()
-                        snapshot = PerformanceSnapshot(system = metrics, game = sampleGameRates())
+                        val snapshot = PerformanceSnapshot(system = metrics, game = sampleGameRates())
+                        val game = snapshot.game
+                        val label = if (game.displayedFps != null) "显示 FPS" else "提交 FPS"
+                        view.update(metrics, game.displayedFps ?: game.submittedFps, label,
+                            game.describe(intervals?.summary()))
                         logSample(snapshot)
                     }
                 } finally {
@@ -143,6 +123,7 @@ class PlayerActivity : PlayerEngineActivity() {
 
     private fun stopGameSampling() {
         resetGameSampling()
+        intervals = null
         setGameHudCollection(false)
     }
 
@@ -150,6 +131,7 @@ class PlayerActivity : PlayerEngineActivity() {
         hudEpoch.incrementAndGet()
         latestEngineSample.set(null)
         gameRate.reset()
+        intervals = if (gameVisible && overlay != null) SubmissionIntervals() else null
     }
 
     private suspend fun pollEngineSample() {
@@ -193,37 +175,6 @@ class PlayerActivity : PlayerEngineActivity() {
             " gpu_busy_pct=${rate(sample.gpu.percent)} gpu_busy_status=${sample.gpu.status.name.lowercase(Locale.ROOT)}" +
             " gpu_busy_source=${sample.gpu.source ?: "na"} gpu_busy_age_ms=${sample.gpu.ageMs ?: "na"}" +
             " gpu_busy_issue=${sample.gpu.currentIssue?.name?.lowercase(Locale.ROOT) ?: "na"}")
-    }
-
-    private fun travel(view: View): Offset {
-        val root = playerRoot
-        val width = root.width - root.paddingLeft - root.paddingRight - view.width - 2 * margin
-        val height = root.height - root.paddingTop - root.paddingBottom - view.height - 2 * margin
-        return Offset(width.coerceAtLeast(0).toFloat(), height.coerceAtLeast(0).toFloat())
-    }
-
-    private fun placeOverlay() {
-        val view = overlay ?: return
-        val available = travel(view)
-        val point = position ?: Offset(0.5f, if (gameVisible) 0f else 1f)
-        view.translationX = available.x * point.x
-        view.translationY = available.y * point.y
-    }
-
-    private fun moveOverlay(delta: Offset) {
-        val view = overlay ?: return
-        val available = travel(view)
-        val previous = position ?: Offset(0.5f, if (gameVisible) 0f else 1f)
-        position = Offset(
-            if (available.x > 0f) ((view.translationX + delta.x) / available.x).coerceIn(0f, 1f) else previous.x,
-            if (available.y > 0f) ((view.translationY + delta.y) / available.y).coerceIn(0f, 1f) else previous.y,
-        )
-        placeOverlay()
-    }
-
-    private fun savePosition() {
-        val point = position ?: return
-        preferences.edit().putFloat("position_x", point.x).putFloat("position_y", point.y).apply()
     }
 
     // @JvmStatic keeps these methods on the launcher class named by bridge.c.

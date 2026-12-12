@@ -1,7 +1,5 @@
 {
   "status": "synced",
-  "source": "D:\\MajiroWorkspace\\CatSystem2-emulator\\simulator",
-  "native_apk": "D:\\MajiroWorkspace\\CatSystem2-emulator\\archive\\2026-12\\20261211_225354_330208_android_integration\\cs2-player.apk",
   "apk_sha256": "86668726a35419596c368fb26342f4239e8e2e8f5bb976fb6c0a3a88015da9e3",
   "host_source_hashes": {
     "android/app/src/main/java/org/catsystem2/player/HostWire.java": "f04d0275d2aa36ff256c4b90f6afc6f7abd1335d7ebd588879c9a31fffe414e4",
@@ -30,7 +28,7 @@
     "assets/third-party/ffmpeg/LICENSE.md": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af",
     "assets/third-party/ffmpeg/RELEASE": "d5fdb23a8c78632336fc46295994bcc98cb099d792d2a141f092c879930607de",
     "assets/third-party/ffmpeg/SOURCE-AND-LICENSE.txt": "b931bed4f313b6f01bf76d26cf1697c125317bbad64ff8f18a76d556db519640",
-    "assets/third-party/ffmpeg/build-plan.json": "d9cda0cca61558dfc3a8423baefd0483b74a3f5a0a2b10d0ecd6c7009b573829",
+    "assets/third-party/ffmpeg/build-plan.json": "112bec06017d0ad70e8ec6db271c510509ef86462bb1e928efc27f96307a6f4f",
     "assets/third-party/fontdue-LICENSE-MIT.txt": "a72354dd6206c20dff7c9fd45b137261e00a31f71ffb8fe67d5ca0c8170b5fd5",
     "assets/third-party/lewton-LICENSE.txt": "9e32628a9d574751cb0a0136a207221b55ca3d95bde271880343a73de20b5964",
     "assets/third-party/ttf-parser-LICENSE-MIT.txt": "f3c9fe731c701ed77fd5fbaac573872af04dc5869385eb9bd5e3c73c42713814",
@@ -46,17 +44,9 @@
     "java/org/catsystem2/player/AndroidTweetHost.java": "d6adbea5484f778b50b027ce422421694b5db94306e6eae1f162600c472085ac",
     "java/org/catsystem2/player/GameLibrary.java": "d3b2771b333f5704b029b98343824acfd1f5764bd0cef6174bcb519d95cc1125",
     "java/org/catsystem2/player/TweetActivity.java": "673c30cd15613e88b12acc6502a74d097580f60e63d00d358cd96f8c663d639d",
-    "java/org/catsystem2/player/PlayerEngineActivity.java": "c6f166d79dcc475068eba0523d94dcbed685747949b2dc13ac687be7b45050be",
-    "kotlin/org/catsystem2/player/PlayerActivity.kt": "b133482ad0df38ec02048cd93357475bb933cab979a829dfd2dbf24caf0d2d73"
+    "java/org/catsystem2/player/PlayerEngineActivity.java": "287a6746f989da741af7a204559791fa83d5094c493295bdd2a54894b86abbfc",
+    "kotlin/org/catsystem2/player/PlayerActivity.kt": "050c3987ce3a35ae10e8127e781e7bbe3df2bc9f79c3e174dab6da40af13190e"
   },
-  "changed": [
-    "java/org/catsystem2/player/HostWire.java",
-    "cpp/cs2_android_ffi.h",
-    "cpp/host_wire_schema.json",
-    "java/org/catsystem2/player/PlayerEngineActivity.java",
-    "jniLibs/arm64-v8a/libcs2_android.so",
-    "jniLibs/arm64-v8a/libcs2_android_bridge.so"
-  ],
   "libraries": [
     {
       "name": "libavcodec.so",
@@ -93,11 +83,9 @@
   ],
   "external_launch_and_shared_hud_preserved": true,
   "native_payload_direct_byte_equal": true,
-  "evidence": "D:\\MajiroWorkspace\\archive\\2026-12\\20261211_231536_shiori_cs2_sync",
   "build_provenance": {
     "source_sha256": "3fa070066183450d0ee633503a948512bec93eb3fea53e74aad1fc5f394d8da2",
     "source_commit": "28431746f466c052017aae19b16d409168da9922",
-    "build_receipt": "D:\\MajiroWorkspace\\CatSystem2-emulator\\archive\\2026-12\\20261211_225354_330208_android_integration\\build.json",
     "source_consistent": true
   }
 }

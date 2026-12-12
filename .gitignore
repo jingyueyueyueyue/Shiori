@@ -12,3 +12,16 @@ local.properties
 .cxx/
 .externalNativeBuild/
 /standalone.settings.gradle.kts
+/reports/
+__pycache__/
+*.py[cod]
+*.log
+*.apk
+*.aab
+*.idsig
+*.jks
+*.keystore
+*.sav
+*.mss
+.env
+.env.*

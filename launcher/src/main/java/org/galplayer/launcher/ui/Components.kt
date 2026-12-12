@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +44,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -64,10 +68,10 @@ fun AmbientBackground(content: @Composable () -> Unit) {
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    0f to lerp(colors.background, colors.primary, 0.16f),
-                    0.38f to lerp(colors.background, colors.primary, 0.04f),
+                    0f to lerp(colors.background, colors.primary, 0.105f),
+                    0.38f to lerp(colors.background, colors.primary, 0.025f),
                     0.72f to colors.background,
-                    1f to lerp(colors.background, colors.primary, 0.06f),
+                    1f to lerp(colors.background, colors.primary, 0.04f),
                 ),
             ),
         content = { content() },
@@ -97,7 +101,7 @@ fun GlassCard(
         shape = CardShape,
         color = ShioriTones.card,
         tonalElevation = 0.dp,
-        shadowElevation = 3.dp,
+        shadowElevation = 1.dp,
         content = {
             Column(
                 Modifier.padding(contentPadding),
@@ -165,7 +169,7 @@ fun SettingSwitchRow(
         Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = MinTouchTarget)
-            .clickable { onCheckedChange(!checked) }
+            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(vertical = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -181,7 +185,7 @@ fun SettingSwitchRow(
             }
         }
         Spacer(Modifier.width(Space.md))
-        Switch(checked, onCheckedChange)
+        Switch(checked, onCheckedChange = null)
     }
 }
 
@@ -208,6 +212,7 @@ fun <T> ChoiceRow(
         Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = MinTouchTarget)
+            .clickable(role = Role.Button) { expanded = true }
             .padding(vertical = Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -225,19 +230,20 @@ fun <T> ChoiceRow(
         Spacer(Modifier.width(Space.md))
         Box {
             Surface(
-                onClick = { expanded = true },
                 shape = RoundedCornerShape(Radius.chip),
                 color = if (expanded) ShioriTones.accentSoft else ShioriTones.inset,
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
                     if (expanded) ShioriTones.hairlineStrong else ShioriTones.hairline,
                 ),
-                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                modifier = Modifier.widthIn(max = 154.dp).defaultMinSize(minHeight = 40.dp),
             ) {
                 Text(
-                    selected,
+                    "$selected  ▾",
                     Modifier.padding(horizontal = Space.md, vertical = Space.sm),
                     style = MaterialTheme.typography.labelLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     color = if (expanded) {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
@@ -281,7 +287,7 @@ fun <T> ChoiceRow(
 fun EngineBadge(engine: EngineType, modifier: Modifier = Modifier) {
     Surface(modifier, shape = RoundedCornerShape(Radius.pill), color = MaterialTheme.colorScheme.primary) {
         Text(
-            engine.displayName,
+            if (engine == EngineType.CATSYSTEM2) "CS2" else engine.displayName,
             Modifier.padding(horizontal = Space.sm, vertical = Space.xs),
             color = MaterialTheme.colorScheme.onPrimary,
             style = MaterialTheme.typography.labelSmall,
@@ -459,7 +465,7 @@ fun ShioriTextButton(
 fun EmptyState(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier.fillMaxWidth().padding(vertical = 56.dp, horizontal = Space.xl),
+        modifier.fillMaxWidth().padding(vertical = Space.xxl, horizontal = Space.xl),
         textAlign = TextAlign.Center,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
