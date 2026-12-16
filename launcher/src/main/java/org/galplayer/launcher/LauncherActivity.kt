@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import org.galplayer.launcher.artwork.ImageCodec
 import org.galplayer.launcher.model.GameEntry
 import org.galplayer.launcher.model.ScanMode
 import org.galplayer.launcher.ui.LauncherApp
@@ -103,6 +104,11 @@ class LauncherActivity : ComponentActivity() {
                 onRequestStorageAccess = ::requestStorageAccess,
             )
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        ImageCodec.invalidate()
     }
 
     override fun onResume() {

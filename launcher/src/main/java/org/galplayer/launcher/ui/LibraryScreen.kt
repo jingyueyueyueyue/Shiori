@@ -62,7 +62,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -120,7 +119,11 @@ fun LibraryScreen(
         }
         if (recentFirst) filtered.sortedByDescending { it.lastPlayed } else filtered
     }
-    val recent = games.filter { it.lastPlayed > 0 && it.available }.maxByOrNull { it.lastPlayed }
+    val recent = remember(games) {
+        games.asSequence().filter { it.lastPlayed > 0 && it.available }.maxByOrNull { it.lastPlayed }
+    }
+    val needsStorage = remember(games) { games.any { it.engine == EngineType.CATSYSTEM2 } } &&
+        !viewModel.hasStorageAccess()
     val majiro = snapshot.games.count { it.engine == EngineType.MAJIRO }
     fun play(game: GameEntry) {
         if (game.available && viewModel.requiresStorage(game)) {
@@ -292,12 +295,12 @@ fun LibraryScreen(
             verticalArrangement = Arrangement.spacedBy(Space.lg),
         ) {
             if (snapshot.settings.showRecent && recent != null && !searching && !recentFirst) {
-                item(key = "recent", span = { GridItemSpan(maxLineSpan) }) {
+                item(key = "recent", contentType = "recent", span = { GridItemSpan(maxLineSpan) }) {
                     RecentGameCard(recent, snapshot.settings.adultProtection, onPlay = { play(recent) })
                 }
             }
-            if (games.any { it.engine == EngineType.CATSYSTEM2 } && !viewModel.hasStorageAccess()) {
-                item(key = "storage", span = { GridItemSpan(maxLineSpan) }) {
+            if (needsStorage) {
+                item(key = "storage", contentType = "storage", span = { GridItemSpan(maxLineSpan) }) {
                     GlassCard {
                         Text("CS2 文件访问权限", style = SectionTitleStyle)
                         Text(
@@ -310,7 +313,7 @@ fun LibraryScreen(
                 }
             }
             if (games.isEmpty() && !snapshot.scanning) {
-                item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                item(key = "empty", contentType = "empty", span = { GridItemSpan(maxLineSpan) }) {
                     EmptyState(
                         if (snapshot.games.isEmpty()) {
                             "选择总目录批量导入，或用右上角的 + 添加单个游戏。"
@@ -321,7 +324,7 @@ fun LibraryScreen(
                         },
                     )
                 }
-                item(key = "empty-action", span = { GridItemSpan(maxLineSpan) }) {
+                item(key = "empty-action", contentType = "empty-action", span = { GridItemSpan(maxLineSpan) }) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         if (searching) {
                             ShioriOutlinedButton(onClick = ::resetFilters) { Text("重置筛选") }
@@ -331,7 +334,7 @@ fun LibraryScreen(
                     }
                 }
             }
-            items(games, key = { it.id }) { game ->
+            items(games, key = { it.id }, contentType = { "game" }) { game ->
                 GameCard(
                     game,
                     snapshot.settings.posterMode,
@@ -413,15 +416,12 @@ private fun GameCard(
 
 @Composable
 private fun RecentGameCard(game: GameEntry, adultProtection: Boolean, onPlay: () -> Unit) {
-    val cover = if (adultProtection && game.coverSensitive) null else rememberArtwork(game.coverPath, revision = game.artworkRevision)
+    val cover = if (adultProtection && game.coverSensitive) null else rememberArtwork(game.coverPath, coverSize(), game.artworkRevision)
     val compact = windowSize().width < 400.dp || LocalDensity.current.fontScale > 1.25f
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.985f else 1f, label = "hero-press")
-    // The hero keeps white text over a blurred cover, so its base has to stay
-    // dark. It used to be a fixed blue-grey, which turned muddy under warm
-    // palettes; it is now the accent deepened toward black, so it stays dark
-    // and still belongs to the active theme.
+    // Keep white text legible on the darkened cover.
     val heroBase = lerp(MaterialTheme.colorScheme.primary, Color.Black, 0.72f)
     Surface(
         modifier = Modifier
@@ -438,9 +438,9 @@ private fun RecentGameCard(game: GameEntry, adultProtection: Boolean, onPlay: ()
                 Image(
                     cover,
                     null,
-                    Modifier.matchParentSize().blur(20.dp),
+                    Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop,
-                    alpha = 0.55f,
+                    alpha = 0.32f,
                 )
             }
             Box(Modifier.matchParentSize().background(heroBase.copy(alpha = 0.55f)))

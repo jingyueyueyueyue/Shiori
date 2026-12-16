@@ -2,7 +2,6 @@ package org.galplayer.launcher.ui
 
 import org.galplayer.launcher.BuildConfig
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -14,7 +13,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -25,43 +27,54 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.galplayer.launcher.artwork.ImageCodec
-import org.galplayer.launcher.model.EngineType
 import org.galplayer.launcher.model.GameEntry
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
+// A null result means loading. A completed failure permits icon fallback.
+private data class ArtworkResult(val image: ImageBitmap?)
+
 @Composable
-fun rememberArtwork(source: String?, maximumSide: Int = 900, revision: Long = 0): ImageBitmap? {
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, source, revision, maximumSide) {
-        value = null
-        value = withContext(Dispatchers.IO) {
-            if (source.isNullOrBlank()) return@withContext null
-            runCatching {
-                val bytes = if (source.startsWith("http://") || source.startsWith("https://")) {
+private fun artwork(source: String?, maximumSide: Int, revision: Long): ArtworkResult? {
+    if (source.isNullOrBlank()) return ArtworkResult(null)
+    val key = remember(source, maximumSide, revision) { ImageCodec.Key(source, maximumSide, revision) }
+    var result by remember(key) {
+        mutableStateOf(ImageCodec.cached(key)?.let { ArtworkResult(it.asImageBitmap()) })
+    }
+    if (result == null) {
+        LaunchedEffect(key) {
+            val remote = source.startsWith("http://") || source.startsWith("https://")
+            val bitmap = ImageCodec.load(key, remote) {
+                if (!remote) return@load ImageCodec.decodeFile(source, maximumSide)
+                runCatching {
                     val connection = URL(source).openConnection() as HttpURLConnection
                     try {
                         connection.connectTimeout = 12_000
                         connection.readTimeout = 18_000
                         connection.setRequestProperty("User-Agent", "Shiori/${BuildConfig.VERSION_NAME} (Android)")
-                        connection.inputStream.use { ImageCodec.readLimited(it, 24 * 1024 * 1024) }
+                        val bytes = connection.inputStream.use { ImageCodec.readLimited(it, 24 * 1024 * 1024) }
+                        ImageCodec.decode(bytes, maximumSide)
                     } finally {
                         connection.disconnect()
                     }
-                } else {
-                    File(source).inputStream().use { ImageCodec.readLimited(it, 32 * 1024 * 1024) }
-                }
-                ImageCodec.decode(bytes, maximumSide)?.asImageBitmap()
-            }.getOrNull()
+                }.getOrNull()
+            }
+            result = ArtworkResult(bitmap?.asImageBitmap())
         }
     }
-    return bitmap
+    return result
 }
+
+@Composable
+fun rememberArtwork(source: String?, maximumSide: Int = 900, revision: Long = 0): ImageBitmap? =
+    artwork(source, maximumSide, revision)?.image
+
+@Composable
+internal fun coverSize() = with(LocalDensity.current) { 200.dp.roundToPx().coerceIn(240, 640) }
 
 @Composable
 fun GameArtwork(
@@ -72,10 +85,13 @@ fun GameArtwork(
 ) {
     val protected = adultProtection && game.coverSensitive && (posterMode || game.iconPath == null)
     val canBlur = android.os.Build.VERSION.SDK_INT >= 31
-    val cover = if ((posterMode || game.iconPath == null) && (!protected || canBlur)) {
-        rememberArtwork(game.coverPath, revision = game.artworkRevision)
+    val showCover = (posterMode || game.iconPath == null) && (!protected || canBlur)
+    val loaded = artwork(if (showCover) game.coverPath else null, coverSize(), game.artworkRevision)
+    val cover = loaded?.image
+    val icon = if (loaded != null && cover == null && !protected) {
+        val iconSize = with(LocalDensity.current) { 82.dp.roundToPx().coerceIn(96, 320) }
+        rememberArtwork(game.iconPath, iconSize, game.artworkRevision)
     } else null
-    val icon = if (cover == null && !protected) rememberArtwork(game.iconPath, 512, game.artworkRevision) else null
     val colors = MaterialTheme.colorScheme
     // Placeholder ramp stays inside one hue. Mixing primary, secondary and
     // tertiary produced the same muddy blend as the old page backdrop, and a

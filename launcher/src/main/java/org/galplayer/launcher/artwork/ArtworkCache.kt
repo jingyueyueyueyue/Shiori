@@ -43,12 +43,15 @@ class ArtworkCache(context: Context) {
 
     fun clearFor(gameId: String) {
         if (!GAME_ID.matches(gameId)) return
-        fileFor(icons, gameId, ".png").delete()
-        fileFor(covers, gameId, ".jpg").delete()
+        for (file in listOf(fileFor(icons, gameId, ".png"), fileFor(covers, gameId, ".jpg"))) {
+            file.delete()
+            ImageCodec.invalidate(file.absolutePath)
+        }
     }
 
     fun clearAll() {
         listOf(icons, covers).forEach { directory -> directory.listFiles()?.forEach { it.delete() } }
+        ImageCodec.invalidate()
     }
 
     fun sizeBytes(): Long = listOf(icons, covers).sumOf { directory ->
@@ -62,6 +65,7 @@ class ArtworkCache(context: Context) {
                 if (!bitmap.compress(format, 92, output)) throw IllegalStateException("图片编码失败")
             }
             android.system.Os.rename(temporary.absolutePath, destination.absolutePath)
+            ImageCodec.invalidate(destination.absolutePath)
         } finally {
             temporary.delete()
         }
