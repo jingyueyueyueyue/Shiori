@@ -84,6 +84,10 @@ python -B -X utf8 scripts/tests/test_cs2_sync.py
 16. Narcissu Zero
 17. そして煌めく乙女と秘密^5
 18. 片羽 ―An' call Belle―
+19. すみれ（堇色）
+20. 雨的边缘
+21. ねこねこファンディスク
+22. ねこねこファンディスク４
 
 ### CatSystem2
 
@@ -109,6 +113,7 @@ python -B -X utf8 scripts/tests/test_cs2_sync.py
 20. 秘密游戏：反叛（汉化版 A 线）
 21. 灰色的乐园FHD（グリザイア リマスタードボックス スタンダードエディション）
 22. 戦国†恋姫X ～乙女絢爛☆戦国絵巻～
-23. 战国†恋姬EX一～奥州独眼龙篇（盒装版，Android 平板序章与后续剧情实测）
+23. 战国†恋姬EX一～奥州独眼龙篇
+24. 尚有佳蜜伴恋心2（恋ニ、甘味ヲソエテ2）
 
 > 另包含 CatSystem2 官方引擎示例 `cs2_full_v401`（用于基础功能与存读档测试）。
