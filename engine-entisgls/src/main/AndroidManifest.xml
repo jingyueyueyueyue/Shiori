@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <application>
+        <activity
+            android:name="io.entisgls.launcher.sdl.EntisGameActivity"
+            android:process=":gls"
+            android:exported="false"
+            android:enableOnBackInvokedCallback="false"
+            android:preferMinimalPostProcessing="true"
+            android:hardwareAccelerated="true"
+            android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+    </application>
+</manifest>

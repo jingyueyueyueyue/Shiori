@@ -32,7 +32,7 @@ class MetadataExtractor(private val reader: SafReader) {
                     }.getOrNull()
                 }
             }
-        } else {
+        } else if (engine == EngineType.CATSYSTEM2) {
             val startupFiles = linkedMapOf<String, SafDocument>()
             reader.child(children, "startup.xml", false)?.let { startupFiles[documentId] = it }
             reader.child(children, "config", true)?.let { config ->

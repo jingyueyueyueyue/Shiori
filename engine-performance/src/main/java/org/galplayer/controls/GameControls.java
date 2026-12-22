@@ -8,6 +8,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
@@ -20,7 +21,7 @@ import android.widget.TextView;
 
 import java.util.function.IntConsumer;
 
-/** One control surface for both hosts. Only the engine-specific page varies. */
+/** One control surface for all hosts. Only the engine-specific page varies. */
 public final class GameControls {
     private final FrameLayout root;
     private final FrameLayout overlay;
@@ -212,6 +213,20 @@ public final class GameControls {
             rail.setAccessibilityPaneTitle(((TextView) page.getChildAt(0)).getText());
         }
         page.getChildAt(1).requestFocus();
+    }
+
+    /** Keep keyboard navigation inside the panel even if SDL still has touch focus. */
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP ||
+                event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN ||
+                event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_MUTE) return false;
+        if (!overlay.hasFocus()) {
+            View first = ((LinearLayout)rail.getChildAt(0)).getChildAt(1);
+            first.setFocusableInTouchMode(true);
+            first.requestFocus();
+        }
+        if (overlay.hasFocus()) ((Activity)root.getContext()).getWindow().superDispatchKeyEvent(event);
+        return true;
     }
 
     public void back() {

@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.Settings
+import io.entisgls.launcher.sdl.EntisGameActivity
 import org.catsystem2.player.PlayerEngineActivity
 import org.galplayer.launcher.data.LauncherStore
 import org.galplayer.launcher.data.SaveLocations
@@ -46,13 +47,17 @@ class GameLauncher(private val context: Context, private val store: LauncherStor
         return try {
             val textMode = if (game.settings.textMode == TextMode.FOLLOW_GLOBAL) settings.textMode else game.settings.textMode
             val isolated = game.settings.isolated && (settings.advanced || org.galplayer.launcher.BuildConfig.DEBUG)
+            if (game.engine == EngineType.ENTISGLS && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                return LaunchOutcome.Failed("EntisGLS 需要 Android 10 或更高版本")
+            }
             val external = game.settings.gameFolderSaves && !isolated
             if (external && !hasStorageAccess(write = true)) return LaunchOutcome.StoragePermissionRequired
             val intent = when (game.engine) {
+                EngineType.ENTISGLS -> entisIntent(game, external, isolated)
                 EngineType.MAJIRO -> majiroIntent(game, settings, textMode, isolated)
                 EngineType.CATSYSTEM2 -> cs2Intent(game, textMode, isolated) ?: return LaunchOutcome.StoragePermissionRequired
             }
-            if (!isolated) {
+            if (!isolated && game.engine != EngineType.ENTISGLS) {
                 val internal = internalSaves(game)
                 if (game.engine == EngineType.MAJIRO && hasStorageAccess() &&
                     (external || internal.list()?.any { it.endsWith(".sav", true) } == true)) {
@@ -116,12 +121,29 @@ class GameLauncher(private val context: Context, private val store: LauncherStor
     }
 
     fun saveLocations(game: GameEntry): SaveLocations {
+        require(game.engine != EngineType.ENTISGLS) { "EntisGLS 暂不支持存档迁移" }
         require(hasStorageAccess(write = true)) { "请先授予文件访问权限" }
         val root = resolveLocalDirectory(game.treeUri, game.documentId)
         val text = game.settings.textMode.takeUnless { it == TextMode.FOLLOW_GLOBAL } ?: store.settings.value.textMode
         val external = SaveLocations.gameDirectory(root, game.engine, text == TextMode.LOCAL)
         return SaveLocations(internalSaves(game), external, game.engine)
     }
+
+    private fun entisIntent(game: GameEntry, external: Boolean, isolated: Boolean): Intent =
+        Intent(appContext, EntisGameActivity::class.java).apply {
+            putExtra("game_id", game.id)
+            putExtra("isolated", isolated)
+            if (external) {
+                val directory = resolveLocalDirectory(game.treeUri, game.documentId)
+                require(directory.canWrite()) { "游戏目录不可写，请切换到应用内部存档" }
+                putExtra("game_path", directory.absolutePath)
+            } else {
+                data = Uri.parse(game.treeUri)
+                putExtra("game_root", game.documentId)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
 
     private fun majiroIntent(game: GameEntry, settings: GlobalSettings, textMode: TextMode, isolated: Boolean): Intent =
         Intent(appContext, GameActivity::class.java).apply {
@@ -159,7 +181,7 @@ class GameLauncher(private val context: Context, private val store: LauncherStor
 
     private fun resolveLocalDirectory(treeText: String, documentId: String): File {
         val tree = Uri.parse(treeText)
-        require(tree.authority == EXTERNAL_STORAGE_AUTHORITY) { "CS2 需要本地存储目录，不支持当前文档提供器" }
+        require(tree.authority == EXTERNAL_STORAGE_AUTHORITY) { "此模式需要本地存储目录，不支持当前文档提供器" }
         val separator = documentId.indexOf(':')
         require(separator > 0) { "无效的游戏目录标识" }
         val volumeId = documentId.substring(0, separator)

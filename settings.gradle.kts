@@ -19,6 +19,7 @@ include(":launcher")
 include(":engine-performance")
 include(":engine-majiro")
 include(":engine-cs2")
+include(":engine-entisgls")
 
 // Single-game standalone apps are workspace projects, not Shiori source.
 // Local builds can opt into additional Gradle modules.

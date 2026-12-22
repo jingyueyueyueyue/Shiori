@@ -8,6 +8,7 @@ import org.json.JSONObject
 
 /** Inspect declarations only when the user opens the game sheet. The engines own mounting. */
 internal fun patchStatus(resolver: ContentResolver, game: GameEntry, engine: EngineType): String? {
+    if (engine == EngineType.ENTISGLS) return null
     val reader = SafReader(resolver).forOperation()
     val tree = Uri.parse(game.treeUri)
     val root = game.documentId

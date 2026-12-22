@@ -1263,6 +1263,13 @@ public final class GameBridge {
     }
 
     public static String storage(String request) throws Exception {
+        if (request.equals("slot_load_failed")) {
+            Context owner = context;
+            if (owner instanceof Activity) ((Activity)owner).runOnUiThread(() ->
+                android.widget.Toast.makeText(owner, "读档失败，已保留原存档。请尝试其他存档。",
+                    android.widget.Toast.LENGTH_LONG).show());
+            return "OK";
+        }
         if (request.equals("pc_write_failed")) {
             Context owner = context;
             if (owner instanceof Activity) ((Activity)owner).runOnUiThread(() ->

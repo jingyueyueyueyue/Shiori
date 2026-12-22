@@ -11,8 +11,8 @@ android {
         applicationId = "io.jingyue.shiori"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.5.9"
+        versionCode = 23
+        versionName = "1.6.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -40,6 +40,7 @@ android {
 dependencies {
     implementation(project(":engine-majiro"))
     implementation(project(":engine-cs2"))
+    implementation(project(":engine-entisgls"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.foundation)

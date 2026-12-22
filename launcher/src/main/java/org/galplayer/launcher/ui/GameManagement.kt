@@ -169,37 +169,48 @@ private fun GameManagementContent(
         Choice(null, "自动识别（${game.detectedEngine.displayName}）"),
         Choice(EngineType.MAJIRO, "强制 Majiro"),
         Choice(EngineType.CATSYSTEM2, "强制 CatSystem2"),
+        Choice(EngineType.ENTISGLS, "强制 EntisGLS"),
     ), { engine = it })
-    val cs2 = effectiveEngine == EngineType.CATSYSTEM2
-    val modes = TextMode.entries.filterNot { cs2 && it == TextMode.ONLINE }
-    val effectiveMode = if (cs2 && textMode == TextMode.ONLINE) TextMode.ORIGINAL else textMode
-    ChoiceRow("文本与语种", effectiveMode, modes.map { Choice(it, it.label) }, { textMode = it },
-        if (cs2 && textMode == TextMode.FOLLOW_GLOBAL && snapshot.settings.textMode == TextMode.ONLINE)
-            "全局在线翻译仅支持 Majiro，本游戏使用日语原文" else null)
-    val resolver = LocalContext.current.contentResolver
-    val patch by produceState<String?>(null, game.treeUri, game.documentId, effectiveEngine) {
-        value = null
-        value = withContext(Dispatchers.IO) { patchStatus(resolver, game, effectiveEngine) }
-    }
-    patch?.let {
-        Text(it, style = SupportingTextStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val gls = effectiveEngine == EngineType.ENTISGLS
+    val effectiveMode = if (effectiveEngine == EngineType.CATSYSTEM2 && textMode == TextMode.ONLINE)
+        TextMode.ORIGINAL else textMode
+    if (gls) {
+        Text("EntisGLS 需要 Android 10 及以上。语言和字体由游戏自身管理。", style = SupportingTextStyle)
+    } else {
+        val cs2 = effectiveEngine == EngineType.CATSYSTEM2
+        val modes = TextMode.entries.filterNot { cs2 && it == TextMode.ONLINE }
+        ChoiceRow("文本与语种", effectiveMode, modes.map { Choice(it, it.label) }, { textMode = it },
+            if (cs2 && textMode == TextMode.FOLLOW_GLOBAL && snapshot.settings.textMode == TextMode.ONLINE)
+                "全局在线翻译仅支持 Majiro，本游戏使用日语原文" else null)
+        val resolver = LocalContext.current.contentResolver
+        val patch by produceState<String?>(null, game.treeUri, game.documentId, effectiveEngine) {
+            value = null
+            value = withContext(Dispatchers.IO) { patchStatus(resolver, game, effectiveEngine) }
+        }
+        patch?.let {
+            Text(it, style = SupportingTextStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
     ChoiceRow("触屏快捷键", touchKeys, triStateChoices, { touchKeys = it })
-    if (!cs2) {
+    if (effectiveEngine == EngineType.MAJIRO) {
         ChoiceRow("字体渲染质量", fontQuality, listOf<Choice<Boolean?>>(
             Choice(null, "跟随全局"),
             Choice(false, "标准"),
             Choice(true, "高清"),
         ), { fontQuality = it })
     }
-    ChoiceRow("性能监控浮窗", hud, triStateChoices, { hud = it }, "两个引擎共用全局默认，也可在此单独覆盖")
+    ChoiceRow("性能监控浮窗", hud, triStateChoices, { hud = it }, "三个引擎共用全局默认，也可在此单独覆盖")
     HorizontalDivider(Modifier.padding(vertical = Space.lg))
     Text("存档", style = SectionTitleStyle)
     ChoiceRow("读写位置", gameFolderSaves, listOf(
         Choice(false, "应用内部"), Choice(true, "游戏文件夹"),
     ), { gameFolderSaves = it }, "保存设置后下次启动生效。切换位置不会搬动存档。")
     val selected = game.copy(settings = game.settings.copy(engineOverride = engine, textMode = effectiveMode))
-    SaveTransfer(selected, viewModel, requestStorage)
+    if (gls) {
+        Text("若要沿用独立版存档，请选“游戏文件夹”并允许文件访问，游戏会读写原目录的 savedata。", style = SupportingTextStyle)
+    } else {
+        SaveTransfer(selected, viewModel, requestStorage)
+    }
     if (BuildConfig.DEBUG || snapshot.settings.advanced) {
         SettingSwitchRow("隔离存档测试启动", isolated, { isolated = it }, "使用独立临时存档，不读取正式存档")
     }

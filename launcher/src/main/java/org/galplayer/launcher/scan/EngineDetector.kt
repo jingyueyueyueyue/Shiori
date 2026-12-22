@@ -7,6 +7,7 @@ data class EngineDetection(
     val engine: EngineType,
     val majiroScore: Int,
     val cs2Score: Int,
+    val entisScore: Int = 0,
 )
 
 class EngineDetector(private val reader: SafReader) {
@@ -42,12 +43,41 @@ class EngineDetector(private val reader: SafReader) {
         if (systemConfigChildren.any { !it.directory && it.name.equals("startup.xml", true) && hasStartupNodes(it) }) cs2Score += 100
 
         val engine = when {
-            majiroScore == 0 && cs2Score == 0 -> return null
+            majiroScore == 0 && cs2Score == 0 -> {
+                if (!hasEntisEntry(tree, children, systemChildren)) return null
+                return EngineDetection(EngineType.ENTISGLS, 0, 0, 110)
+            }
             majiroScore > cs2Score -> EngineType.MAJIRO
             cs2Score > majiroScore -> EngineType.CATSYSTEM2
             else -> EngineType.CATSYSTEM2
         }
         return EngineDetection(engine, majiroScore, cs2Score)
+    }
+
+    // A .csx can also be a C# script. Verify resource headers and keep
+    // system/, script/ and Data/ attached to the folder containing the EXE.
+    private fun hasEntisEntry(tree: Uri, root: List<SafDocument>, system: List<SafDocument>): Boolean {
+        val files = root.filterNot { it.directory }
+        if (files.any { it.name.equals("cotopha.xml", true) || it.name.equals("entis-launcher.xml", true) }) return true
+        val hasExe = files.any { it.name.endsWith(".exe", true) }
+        fun resource(file: SafDocument): Boolean {
+            val name = file.name.lowercase()
+            if (file.directory || (!name.endsWith(".csx") && !name.endsWith(".noa"))) return false
+            val header = runCatching { reader.readBytes(file, 40) }.getOrNull() ?: return false
+            if (header.size < 16) return false
+            val tag = header.decodeToString(0, 8)
+            if (tag == "DirEntry") return name.endsWith(".noa")
+            if (tag != "Entis\u001a\u0000\u0000") return false
+            if (name.endsWith(".noa")) return header[8] == 0.toByte() && header[9] == 4.toByte() &&
+                header[10] == 0.toByte() && header[11] == 2.toByte()
+            return header.size >= 34 && header.decodeToString(16, 34) == "Cotopha Image file"
+        }
+        if (!hasExe) return files.any { it.name.equals("script.noa", true) && resource(it) }
+        if (files.any(::resource) || system.any(::resource)) return true
+        return root.any { dir ->
+            dir.directory && (dir.name.equals("script", true) || dir.name.equals("data", true)) &&
+                runCatching { reader.children(tree, dir.id).any(::resource) }.getOrDefault(false)
+        }
     }
 
     private fun hasArcMagic(file: SafDocument): Boolean {

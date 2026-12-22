@@ -3,6 +3,7 @@ package org.galplayer.launcher.model
 enum class EngineType(val id: String, val displayName: String) {
     MAJIRO("majiro", "Majiro"),
     CATSYSTEM2("cs2", "CatSystem2"),
+    ENTISGLS("entisgls", "EntisGLS"),
 }
 
 enum class TextMode(val id: String, val label: String) {

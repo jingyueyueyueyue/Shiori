@@ -1,4 +1,8 @@
 # These assets are pinned byte-for-byte against the integrated Android package.
 engine-cs2/src/main/assets/third-party/** -text whitespace=cr-at-eol
+engine-entisgls/src/main/assets/** -text whitespace=cr-at-eol
+# Preserve the upstream license text and the space prefix of empty patch context lines.
+engine-entisgls/src/main/assets/licenses/entisgls/*.txt -text whitespace=cr-at-eol,-blank-at-eol,-blank-at-eof
+engine-entisgls/shiori-android.patch -text whitespace=-blank-at-eol,-space-before-tab
 *.so binary
 *.jar binary

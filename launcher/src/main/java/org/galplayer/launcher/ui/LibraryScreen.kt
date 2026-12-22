@@ -125,6 +125,7 @@ fun LibraryScreen(
     val needsStorage = remember(games) { games.any { it.engine == EngineType.CATSYSTEM2 } } &&
         !viewModel.hasStorageAccess()
     val majiro = snapshot.games.count { it.engine == EngineType.MAJIRO }
+    val gls = snapshot.games.count { it.engine == EngineType.ENTISGLS }
     fun play(game: GameEntry) {
         if (game.available && viewModel.requiresStorage(game)) {
             onRequestStorageAccess(game)
@@ -166,7 +167,7 @@ fun LibraryScreen(
                     Text("游戏库", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
                         if (games.size != snapshot.games.size) "显示 ${games.size} / ${snapshot.games.size} 个游戏"
-                        else "Majiro $majiro  ·  CS2 ${snapshot.games.size - majiro}",
+                        else "Majiro $majiro  ·  CS2 ${snapshot.games.size - majiro - gls}  ·  GLS $gls",
                         style = SupportingTextStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -249,6 +250,12 @@ fun LibraryScreen(
                 selected = engineFilter == EngineType.CATSYSTEM2,
                 onClick = { engineFilter = EngineType.CATSYSTEM2 },
                 label = { Text("CS2") },
+                colors = filterColors,
+            )
+            FilterChip(
+                selected = engineFilter == EngineType.ENTISGLS,
+                onClick = { engineFilter = EngineType.ENTISGLS },
+                label = { Text("EntisGLS") },
                 colors = filterColors,
             )
             FilterChip(

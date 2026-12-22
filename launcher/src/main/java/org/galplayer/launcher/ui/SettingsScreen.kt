@@ -317,7 +317,7 @@ private fun SettingsSection(
                 "在支持字体质量切换的游戏中生效")
             SettingSwitchRow("默认显示触屏快捷键", snapshot.settings.touchKeys, { enabled ->
                 viewModel.updateSettings { it.copy(touchKeys = enabled) }
-            }, "两个引擎都支持方向键、回车、空格、Ctrl 和 Shift")
+            }, "三个引擎都支持方向键、回车、空格、Ctrl 和 Shift")
             val context = LocalContext.current
             val fontInstalled = remember(snapshot.message) { File(context.filesDir, "fonts/msgothic.ttc").isFile }
             Text(
@@ -340,15 +340,15 @@ private fun SettingsSection(
             SettingSwitchRow("显示高级调试选项", snapshot.settings.advanced, { enabled ->
                 viewModel.updateSettings { it.copy(advanced = enabled) }
             }, "开启后可在单游戏管理中使用隔离存档启动")
-            ShioriOutlinedButton(onClick = onExportDiagnostics) { Text("导出双引擎诊断日志 ZIP") }
+            ShioriOutlinedButton(onClick = onExportDiagnostics) { Text("导出诊断日志 ZIP") }
             HorizontalDivider(Modifier.padding(vertical = Space.sm))
             Text("Shiori ${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.Bold)
             if (snapshot.settings.advanced) {
                 Text("${BuildConfig.APPLICATION_ID} · ${BuildConfig.VERSION_CODE}", style = SupportingTextStyle)
-                Text("Majiro · :game    CatSystem2 · :cs2", style = SupportingTextStyle)
+                Text("Majiro · :game    CatSystem2 · :cs2    EntisGLS · :gls", style = SupportingTextStyle)
             }
             Text(
-                "两套引擎与原生库已内置，无需另外下载。",
+                "已内置 Majiro、CatSystem2 和 EntisGLS。EntisGLS 需要 Android 10 及以上。",
                 style = SupportingTextStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -357,6 +357,7 @@ private fun SettingsSection(
             ProjectLink("Shiori", "https://github.com/jingyueyueyueyue/Shiori")
             ProjectLink("Majiro", "https://github.com/jingyueyueyueyue/majiro-emulator")
             ProjectLink("CatSystem2", "https://github.com/jingyueyueyueyue/CatSystem2-emulator")
+            ProjectLink("EntisGLS", "https://github.com/AetherKiri/AetherEntisGLS")
             var licenses by remember { mutableStateOf(false) }
             ShioriTextButton(onClick = { licenses = true }) { Text("查看开源许可") }
             if (licenses) LicenseDialog { licenses = false }
@@ -412,7 +413,9 @@ private fun LicenseDialog(onDismiss: () -> Unit) {
     val text by produceState("", context) {
         value = runCatching {
             buildString {
-                listOf("third-party/CS2-THIRD-PARTY.md", "licenses/SDL3.txt", "licenses/Lua.txt").forEach { path ->
+                listOf("third-party/CS2-THIRD-PARTY.md", "licenses/SDL3.txt", "licenses/Lua.txt",
+                    "licenses/LuaJIT.txt", "licenses/entisgls/EntisGLS4.txt", "licenses/entisgls/FreeType-FTL.txt",
+                    "licenses/entisgls/NotoSerifCJKtc-OFL.txt").forEach { path ->
                     appendLine("—— $path ——")
                     context.assets.open(path).bufferedReader().use { append(it.readText()) }
                     appendLine()

@@ -1,4 +1,4 @@
-"""Build Shiori with synchronized Majiro/CS2 hosts and direct package-byte checks."""
+"""Build Shiori with synchronized Majiro/CS2/EntisGLS hosts and direct package-byte checks."""
 from __future__ import annotations
 import argparse
 from datetime import datetime
@@ -11,6 +11,7 @@ import subprocess
 import sys
 from zoneinfo import ZoneInfo
 import zipfile
+from sync_entisgls_shiori import checked_payload, verify_package
 from sync_cs2_shiori import (
     ARM64, JAVA_ACTIVITY, KOTLIN_ACTIVITY, RECEIPT, apk_sha256,
     host_files, host_source_hashes, payload_path, read_payload, pinned_payload, local_inputs,
@@ -36,7 +37,7 @@ def same_bytes(left,right):
 
 def source_snapshot(app):
     return {path.relative_to(app).as_posix():file_metadata(path)
-            for module in ("launcher","engine-majiro","engine-cs2","engine-performance")
+            for module in ("launcher","engine-majiro","engine-cs2","engine-entisgls","engine-performance")
             for path in (app/module/"src").rglob("*") if path.is_file()}
 
 
@@ -110,6 +111,7 @@ def main():
             if (cs2_target / payload_path(name)).read_bytes() != expected:
                 raise RuntimeError('CS2 payload differs from pinned APK; run --sync-cs2: ' + name)
         report['cs2_sync_receipt'] = cs2_receipt
+        report['entisgls'], gls_payload = checked_payload()
         sys.path.insert(0, str(source / "scripts/build"))
         from build_android_game import native_inputs
         if not args.reuse_native:
@@ -146,7 +148,7 @@ def main():
                       "message=displayPcFontText(message)", "resolvedFace=resolvePcFontFace(resolvedFace)",
                       "movieSharedFrame()", "movieCpuFrame()", "int[] pspDisplaySnapshot()",
                       "PspDisplayClock.active(true)", "PspDisplayClock.active(false)",
-                      "requestPresentationRedraw()", "save_gc_indexes", "saveObjectCatalog.changed(name)",
+                      "requestPresentationRedraw()", "slot_load_failed", "save_gc_indexes", "saveObjectCatalog.changed(name)",
                       "MediaSourceRegistry", "AudioRequest", "prepareAsync()", "audioFadeExecutor",
                       "PspOriginalAudio.setDataSource", "PspOriginalAudio.duration", "PspOriginalAudio.sampleRate",
                       "PspOriginalAudio.release", "PspOriginalAudio.trim", "retireAudio(String id, MediaPlayer player)",
@@ -245,6 +247,12 @@ def main():
         publish()
         with (evidence / "gradle.log").open("wb") as stream:
             subprocess.run(command, cwd=app, env=environment, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        with (evidence / "entisgls_host.log").open("wb") as stream:
+            subprocess.run([sys.executable, "-B", "-X", "utf8",
+                            str(app / "scripts/analysis/verify_entisgls_shiori.py"),
+                            "--jdk", tools["java"], "--sdk", tools["sdk"]],
+                           cwd=app, stdout=stream, stderr=subprocess.STDOUT, check=True)
+        report["entisgls_host_checks"] = (evidence / "entisgls_host.log").read_text("utf8").strip()
         if native_inputs() != receipt["input_snapshot"]:
             raise RuntimeError("Native sources changed during packaging")
         if source_snapshot(app)!=tracked:
@@ -258,6 +266,8 @@ def main():
             strip_tool = Path(tools["sdk"]) / "ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe"
             subprocess.run([str(strip_tool), "--strip-unneeded", str(stripped)], check=True, capture_output=True)
             with zipfile.ZipFile(apk) as package:
+                verify_package(package, gls_payload)
+                report["entisgls_packaged_files_byte_equal"] = sorted(gls_payload)
                 if package.read("lib/arm64-v8a/libmajiro_game.so")!=stripped.read_bytes():
                     raise RuntimeError("Packaged native library differs from the verified stripped build")
                 expected = sorted("assets/runtime/" + path.name for path in runtime_sources)

@@ -1,68 +1,64 @@
 # Shiori · 栞
 
-在 Android 手机或平板上用同一个书架管理 Majiro 和 CatSystem2 游戏。应用内置两套 ARM64 运行环境，游戏文件由玩家自行准备。
+在 Android 手机或平板上，用一个书架管理和启动 **Majiro、CatSystem2 和 EntisGLS** 视觉小说。选择本地游戏目录即可导入，无需把整份游戏复制到应用里。请自行准备游戏文件。
 
-[下载安装包](https://github.com/jingyueyueyueyue/Shiori/releases) · [更新记录](CHANGELOG.md) · 交流群 1104690801
+[下载 Shiori 1.6.0](https://github.com/jingyueyueyueyue/Shiori/releases/download/v1.6.0/Shiori-1.6.0.apk) · [更新记录](CHANGELOG.md) · [项目来源与致谢](ACKNOWLEDGEMENTS.md) · 交流群 1104690801
 
-## 开始游玩
+## 从书架开始
 
-1. 点击游戏库右上角的 **＋**。选总目录可扫描子文件夹，选单个游戏可直接导入。
-2. 点击封面启动。CatSystem2 需要本地存储路径，首次启动时按提示授予文件访问权限。
-3. 长按封面可改名、修正引擎、选择语种、更换封面或单独设置触屏按键和性能浮窗。点击 **保存单游戏设置** 应用。
-4. 在游戏中按系统返回键或鼠标右键打开控制面板。要给游戏发送原版右键，选择 **游戏内返回（右键）**。退出当前游戏前会再次确认。
+1. 在游戏库点 **＋**。选择总目录可扫描其中的游戏，也可以直接选一个游戏文件夹。
+2. 轻点封面启动。长按封面可以改名、更换封面、指定引擎，或单独设置触屏按键、性能浮窗和存档位置。修改后点 **保存单游戏设置**。
+3. 在游戏中按系统返回键或鼠标右键打开控制面板。要打开游戏自己的右键菜单，选择 **游戏内返回（右键）**。面板还提供 Enter、Esc、Page Up、Page Down 和按住或松开 Ctrl，具体行为由游戏决定。
 
-## 书架与游戏内操作
+## 选择引擎
 
-**Shiori 1.5.9（versionCode 22）** 支持从 1.5.8 直接覆盖安装。新版优化了书架滚动时的封面加载，修复了《琉璃交错》反复选章后图像内存持续增长的问题。在 **设置 → 诊断与关于** 查看版本。进入游戏后，按返回键打开面板，选择 **显示性能监控**，轻点浮窗查看引擎耗时和内存详情。
+安装包适用于 **ARM64** 设备，可从 1.5.9 覆盖安装。安装前请保存进度并退出游戏。
 
-- **书架**　按标题或路径搜索，按引擎和收藏组合筛选。点击排序按钮在名称和最近游玩之间切换。长按卡片进入收藏设置。移出游戏库会清除该项的封面和图标，保留游戏文件与存档。用 **＋** 再次扫描可重新加入。
-- **封面与外观**　支持从游戏目录提取、手动选择图片，或通过 Bangumi、VNDB 和 DLsite 搜索。可切换海报和图标、浅色和深色、12 套配色。手动封面优先。
-- **控制**　两个引擎共用右键、Enter、Esc、Page Up、Page Down、按住或松开 Ctrl、触屏按键、性能浮窗和系统栏操作。按键含义由游戏脚本决定。非全屏时可以单独隐藏状态栏。
-- **游戏功能**　Majiro 提供脚本存读档、设置和翻译，特定 PSP 适配提供专用按键。CatSystem2 提供软键盘，按原版菜单当前可用命令显示设置和消息列表。子页按返回键回到主面板。
-- **性能浮窗**　拖动改位置，轻点展开或收起。CPU 是游戏进程占全部逻辑核心的比例，RAM 是系统内存使用率，RSS 是进程驻留内存。功率取放电电流与电压估算的整机值。外接供电单独标记，缺失读数显示 `—`，`~` 表示最近一次有效 GPU 读数。
-- **帧率**　CS2 优先显示有实际显示时间戳的 FPS，缺少时间戳时显示提交 FPS。详情中的提交间隔 P95 取最近最多 120 个连续间隔，超过 500 ms 重新积累，满 20 个样本开始显示。Majiro 依据引擎呈现计数显示提交 FPS，详情展示图像缓存和可用的逻辑、交换耗时。
+| 引擎 | 最低系统 | 使用提示 |
+| --- | --- | --- |
+| [Majiro](https://github.com/jingyueyueyueyue/majiro-emulator) | Android 8.0 | 支持原文、本地汉化和在线翻译，可导入字体和读取兼容的 PC 存档。 |
+| [CatSystem2](https://github.com/jingyueyueyueyue/CatSystem2-emulator) | Android 8.0 | 选择本地存储目录，按提示授予文件访问权限。支持原文、本地汉化、软键盘和原版菜单命令。 |
+| [EntisGLS](engine-entisgls/) | Android 10 | 适用于传统 Cotopha 游戏。语言和字体由游戏管理。可直接读取已授权的游戏目录。 |
 
-## 文本与存档
+**1.6.0 新增 EntisGLS**，并改进《悠之空》有多个启动程序时的入口选择。导入时请保留原目录结构及配置、脚本、资源包和主程序。Shiori 只从 EXE 读取配置，不执行 Windows 程序。若识别有误，长按封面选择 **强制 EntisGLS**。依赖特定 Windows 插件的游戏可能无法运行。
 
-两套引擎使用独立的进程和存档目录。Majiro 支持原文、本地汉化和在线翻译。设置中可以配置在线翻译服务和导入私有字体。使用 FONTCHANGER 补丁时，将 ARC、`hook.ini` 与配套 TTF 放在游戏目录，选择自动或本地汉化。CatSystem2 支持自动、日语原文与本地汉化，全局在线翻译在该引擎下读取日语原文。
+## 书架与显示
 
-### 在应用和 PC 存档目录之间切换
+- 按标题或路径搜索，按引擎和收藏筛选，按名称或最近游玩排序。移出书架会保留游戏文件与存档，之后可用 **＋** 重新加入。
+- 可从游戏目录提取封面、手动选图，或通过 Bangumi、VNDB 和 DLsite 搜索。手选封面优先。书架支持海报和图标两种布局、浅色和深色模式，以及 12 套配色。
+- 在控制面板中选择 **显示性能监控**，拖动浮窗调整位置，轻点查看帧率、内存和引擎耗时。可切换沉浸全屏，也可在窗口模式下单独隐藏状态栏。
 
-长按封面，在 **存档 → 读写位置** 选择 **应用内部**（默认）或 **游戏文件夹**，保存后重新启动游戏。外部读写需要本地存储目录和文件访问权限。隔离测试启动使用独立目录。
+## 存档与汉化
 
-- **切换位置**　新选项只决定下次从哪里读写。选择游戏文件夹时，Shiori 直接使用已有的 `save`、`savedata` 或 `save_chs`。多个目录同时存在时，CS2 优先 `save`，Majiro 优先 `savedata`，明确选择本地汉化时 Majiro 优先 `save_chs`。首次创建时分别使用 `save` 和 `savedata`。
-- **迁移已有存档**　退出游戏后，点击 **应用 → 游戏** 或 **游戏 → 应用**。核对方向、文件数量与同名冲突后确认。源文件保留，目标目录的同名旧文件归入 `.shiori-backup-*`。迁移完成后按需选择读写位置。
+长按封面，在 **存档 → 读写位置** 选择 **应用内部**（默认）或 **游戏文件夹**。保存后重新启动游戏。切换位置不会自动搬移文件，外部读写需要可写的本地目录和文件访问权限。
+
+- **EntisGLS**　要接着独立版的进度玩，请选择 **游戏文件夹**，使用原有的 `savedata`。暂不支持从面板迁移存档。
+- **Majiro 与 CatSystem2**　游戏目录模式会查找已有的 `save`、`savedata` 或 `save_chs`。CS2 优先使用 `save`，Majiro 优先使用 `savedata`，选择本地汉化时优先使用 `save_chs`。
+- **迁移 Majiro 或 CatSystem2 存档**　退出游戏后，点击 **应用 → 游戏** 或 **游戏 → 应用**。核对方向、文件数量与同名冲突后确认。源文件保留，目标目录的同名旧文件归入 `.shiori-backup-*`。迁移完成后按需选择读写位置。
 - **CatSystem2**　游戏直接访问 `saveNNNN.dat` 和 `savegen.dat`。鉴赏与全局进度由原版游戏解释。CSG 扩展状态与 `.cs2save` 需要相应的模拟器支持。图片导入使用当前存档位置的图片库，默认为 `imglib`。切换位置时需单独复制图片库。
 - **Majiro**　在 **游戏功能 → 读取 PC 原版存档** 选择 `majiro_NNNN.sav`，使用相同脚本版本和补丁。启动时读取 `majiro_system.mss` 的鉴赏标记与 `majiro_readmark.mss` 的匹配行记录。原版剧情恢复需要对应 EXE 和游戏的场景重建回调。
 - **Majiro 写回**　游戏目录模式先保存 `Shiori/` 下的完整检查点，再尝试按当前 EXE 的 V1.102–V1.105 版本写回普通槽和系统、已读文件。首次覆盖的旧文件放在 `.shiori-pc-original-*`。不支持的宿主回调、缺失或有歧义的 EXE 会阻止原版写回。原版槽以剧情续读为目标，缩略图和模拟器专属状态保存在 Shiori 检查点内。
 
 单游戏设置按检测到的补丁显示清单版本、资源数量或缺项。Majiro 的 `patches/manifest.json` 优先于 `hook.ini`。CS2 的 `cs2-patches.json` 优先于旧清单 `cs2-localization.json`，剧情编码字段使用 `cp932`、`gbk` 或 `utf8`。
 
-## 构建
+使用 Majiro 的 FONTCHANGER 补丁时，将 ARC、`hook.ini` 与配套 TTF 放在游戏目录，选择自动或本地汉化。在线翻译仅用于 Majiro。
 
-在仓库根目录使用 JDK 17、Android SDK 36 和随仓库提供的 Gradle Wrapper。配置 `ANDROID_HOME` 或 `local.properties` 中的 `sdk.dir`。
+## 构建与目录说明
 
-```powershell
-.\gradlew.bat :launcher:assembleDebug :launcher:lintDebug
-python -B -X utf8 scripts/tests/test_cs2_sync.py
-```
+使用 JDK 17、Android SDK 36 和仓库内的 Gradle Wrapper。配置 `ANDROID_HOME` 或在 `local.properties` 中设置 `sdk.dir`，然后运行 `.\gradlew.bat :launcher:assembleDebug`。APK 位于 `launcher/build/outputs/apk/debug/`。
 
-安装包位于 `launcher/build/outputs/apk/debug/launcher-debug.apk`。直接组装使用仓库内的宿主和原生库。维护者从上游更新引擎时，`scripts/build/build_shiori_performance.py` 还需要两个引擎检出、原生工具链、测试样本和构建收据。首次同步 CS2 使用 `--cs2-source` 指定 `simulator/`，用 `--cs2-apk` 指定带配套构建收据的 APK。
-
-## 目录说明
-
-| 目录 | 职责 |
+| 目录 | 内容 |
 | --- | --- |
-| `launcher/` | Compose 书架、扫描、封面、权限、启动与设置 |
-| `engine-performance/src/main/java/org/galplayer/controls/` | 双引擎共用的游戏控制面板、触屏按键和鼠标事件处理 |
-| `engine-performance/src/main/java/org/galplayer/performance/` | 系统采样、帧率计算和性能浮窗 |
-| `engine-majiro/` | [Majiro](https://github.com/jingyueyueyueyue/majiro-emulator) 宿主、Lua、SDL 与原生库 |
-| `engine-cs2/` | [CatSystem2](https://github.com/jingyueyueyueyue/CatSystem2-emulator) 宿主、原生库与同步基线 |
-| `scripts/build/`、`scripts/tests/`、`scripts/tools/` | 引擎同步与构建、回归测试、设备恢复检查 |
+| `launcher/` | 书架、扫描、封面、权限与启动设置 |
+| `engine-performance/` | 三个引擎共用的控制面板、触屏按键和性能浮窗 |
+| `engine-majiro/` | Majiro 宿主、Lua 脚本、SDL 和原生库 |
+| `engine-cs2/` | CatSystem2 宿主、媒体组件和原生库 |
+| [`engine-entisgls/`](engine-entisgls/) | EntisGLS 宿主、原生适配补丁、字体和许可 |
+| `scripts/build/`、`scripts/analysis/` | 引擎同步、构建与集成检查 |
 
-## 兼容性记录
+## 游戏兼容性记录
 
-列表涵盖不同版本、平台和测试阶段。Majiro 含 Android 测试，CatSystem2 主要在 Windows 验证，部分条目另有 Android 记录。不同版本、补丁和设备可能影响结果。
+同一作品的发行版、补丁和脚本版本可能不同。下列记录按引擎整理。
 
 ### Majiro
 
@@ -108,7 +104,7 @@ python -B -X utf8 scripts/tests/test_cs2_sync.py
 15. 灰色的迷宫（グリザイアの迷宮）
 16. 牛顿与苹果树
 17. 白昼夢の青写真
-18. 祝福のカンパネラ（推进测试中）
+18. 祝福のカンパネラ
 19. 突然之间发现我已恋上你
 20. 秘密游戏：反叛（汉化版 A 线）
 21. 灰色的乐园FHD（グリザイア リマスタードボックス スタンダードエディション）
@@ -116,4 +112,13 @@ python -B -X utf8 scripts/tests/test_cs2_sync.py
 23. 战国†恋姬EX一～奥州独眼龙篇
 24. 尚有佳蜜伴恋心2（恋ニ、甘味ヲソエテ2）
 
-> 另包含 CatSystem2 官方引擎示例 `cs2_full_v401`（用于基础功能与存读档测试）。
+### EntisGLS
+
+《悠之空》已加入启动入口适配。其他传统 Cotopha 游戏可按上面的步骤导入，具体兼容性取决于脚本和插件。
+
+## 致谢
+
+感谢 [EntisGLS-SDL3](https://github.com/nL6DHZc3RhMnC/EntisGLS-SDL3) 和 [AetherEntisGLS](https://github.com/AetherKiri/AetherEntisGLS) 的作者及贡献者，为 Shiori 接入第三套引擎打下基础。也感谢为脚本、字体、音视频和图形渲染提供实现与格式资料的开发者。[查看各引擎使用的开源库与参考项目](ACKNOWLEDGEMENTS.md)。
+
+EntisGLS version 4.07<br>
+Copyright (C) 1998-2025 理影, Entis soft.

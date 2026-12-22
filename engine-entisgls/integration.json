@@ -1,0 +1,28 @@
+{
+  "apk_sha256": "2a20101252d20b65f4cab49c52bb9e337812af8399be5e5f0523d58aed59d065",
+  "native_api": 29,
+  "sdl_sha256": "f944bea16f16221f59e65b9f2acbc18324c4fd410f5668816b44f34e9be54ece",
+  "sdl_imports": 122,
+  "files": {
+    "assets/compatibility/study-steady-r18.xml": "2c8e6a70274f6c9f7b1ba3c2c96afe7f505de34348457d1432d5a9c67711c7f5",
+    "assets/fonts/NotoSerifCJKtc-Bold.otf": "d6bc09d324004b38207898f86deb298cc4eb0527bc40916f25ba9d3ba07226f9",
+    "assets/fonts/provenance.json": "3311c9699df973c0f41854d620a6519e2bd0ca515bd20a3c51d4737638c0b1bf",
+    "assets/licenses/entisgls/Boost.txt": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+    "assets/licenses/entisgls/EntisGLS4.txt": "ebdc7e44746a820622a52057aad059acfef2ae7b80813f99b80e7ce897416f1c",
+    "assets/licenses/entisgls/FONT-CREDITS.txt": "0e7d7a1f5d29a3131de7072040d73d74e5964264c38585bc573ba42fae720944",
+    "assets/licenses/entisgls/FreeType-FTL.txt": "308dca54b5aaa4a6ba0880621fe3bcf287956821aa948430263062a8333625c0",
+    "assets/licenses/entisgls/FreeType-LICENSE.txt": "84f47dc7f0887dd56b05f2f218060581c055e443bd7af18e46677bec3dcc2473",
+    "assets/licenses/entisgls/FreeType-THIRD-PARTY.txt": "8a45450cafae8b2c28e98399f8e36a8f2434c378c5ee61f2e39d83f6b91727d0",
+    "assets/licenses/entisgls/Kirikiri.txt": "31887f008d3666961adb51572add59709c12eb56d39066fed62b5267d380042d",
+    "assets/licenses/entisgls/Loquaty.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "assets/licenses/entisgls/NotoSerifCJKtc-OFL.txt": "b1eaca5169b0ed32ce7a1b1588ff51e59505914840fab38afc0572923a278f36",
+    "assets/licenses/entisgls/Oniguruma.txt": "70ba5469ea0bab6e18a32d7009068f996503168d27be57747e08da34337ff26f",
+    "assets/licenses/entisgls/TinyGLTF.txt": "2ae461f8c8b78ed77c14e9c3b7e353ba277e44cb3dbfb5a6d380f76f2ae081a2",
+    "assets/licenses/entisgls/fmt.txt": "07580f2a3b35709ce703d523f447b242f6dfec7582a8c0df102c7fa2849375f8",
+    "assets/licenses/entisgls/nlohmann-json.txt": "14b1fc79970fc39d878eec809df96226f65eb9e59197ab2ffb32ed8187f3cecb",
+    "assets/licenses/entisgls/spdlog.txt": "334d9489bed5e2c83623466b81621e6a3883a8a87de8b4751d6faa2b57b5444f",
+    "java/io/entisgls/launcher/sdl/DocumentTreeAccess.java": "e45126052dc17df466f53bc641d1e56135cd054fb3b11aee056f3568a9d8c909",
+    "jniLibs/arm64-v8a/libc++_shared.so": "cd61762848882a16c8244c964a6f396c0caa0b440588a210ce9cc4ab0e6d9f0c",
+    "jniLibs/arm64-v8a/libmain.so": "d131be5950d12570656d84fcca4de6baea50bef88ed84ead4d0a45e65259583f"
+  }
+}
