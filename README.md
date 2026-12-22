@@ -1,6 +1,6 @@
 # Shiori · 栞
 
-在 Android 手机或平板上，用一个书架管理和启动 **Majiro、CatSystem2 和 EntisGLS** 视觉小说。选择本地游戏目录即可导入，无需把整份游戏复制到应用里。请自行准备游戏文件。
+Shiori 是一款 Android 视觉小说启动器，内置 **Majiro、CatSystem2 和 EntisGLS** 三个引擎。选择本地游戏目录即可导入，无需把整份游戏复制到应用里。请自行准备游戏文件。
 
 [下载 Shiori 1.6.0](https://github.com/jingyueyueyueyue/Shiori/releases/download/v1.6.0/Shiori-1.6.0.apk) · [更新记录](CHANGELOG.md) · [项目来源与致谢](ACKNOWLEDGEMENTS.md) · 交流群 1104690801
 
@@ -20,7 +20,11 @@
 | [CatSystem2](https://github.com/jingyueyueyueyue/CatSystem2-emulator) | Android 8.0 | 选择本地存储目录，按提示授予文件访问权限。支持原文、本地汉化、软键盘和原版菜单命令。 |
 | [EntisGLS](engine-entisgls/) | Android 10 | 适用于传统 Cotopha 游戏。语言和字体由游戏管理。可直接读取已授权的游戏目录。 |
 
-**1.6.0 新增 EntisGLS**，并改进《悠之空》有多个启动程序时的入口选择。导入时请保留原目录结构及配置、脚本、资源包和主程序。Shiori 只从 EXE 读取配置，不执行 Windows 程序。若识别有误，长按封面选择 **强制 EntisGLS**。依赖特定 Windows 插件的游戏可能无法运行。
+### 用 EntisGLS 启动游戏
+
+Shiori 1.6.0 已内置 EntisGLS，无需另装启动器。导入时选择包含主程序和资源的游戏根目录，保留原有子目录结构。书架支持按 **EntisGLS** 筛选。若引擎识别有误，长按封面选择 **强制 EntisGLS**。
+
+以《悠之空》为例，选择包含 `haruka.exe`、`system` 和 `.noa` 资源包的文件夹。Shiori 会从 EXE 里读取配置并核对剧情入口，不执行 Windows 程序。多个启动程序共存时，优先使用能找到脚本的入口。
 
 ## 书架与显示
 
@@ -114,7 +118,18 @@
 
 ### EntisGLS
 
-《悠之空》已加入启动入口适配。其他传统 Cotopha 游戏可按上面的步骤导入，具体兼容性取决于脚本和插件。
+以下作品的目录可由书架识别。实际游玩范围取决于脚本版本、资源包和原作使用的插件。依赖特定 Windows 插件的功能可能不可用。
+
+1. 悠之空（ハルカナソラ）
+2. 哥哥，禁止使用右手！
+3. 哥哥，禁止使用右手！2
+4. 哥哥共享
+5. 亲吻魔王与红茶
+6. 恋色マリアージュ
+7. 圣诞全☆夏天（请选择 `Galette/santaful` 目录）
+8. お家に帰るまでがましまろです
+9. Study § Steady
+10. 见习恋人 2
 
 ## 致谢
 
