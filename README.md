@@ -2,7 +2,7 @@
 
 Shiori 是一款 Android 视觉小说启动器，内置 **Majiro、CatSystem2 和 EntisGLS** 三个引擎。选择本地游戏目录即可导入，无需把整份游戏复制到应用里。请自行准备游戏文件。
 
-[下载 Shiori 1.6.1](https://github.com/jingyueyueyueyue/Shiori/releases/download/v1.6.1/Shiori-1.6.1.apk) · [更新记录](CHANGELOG.md) · [优化审计](OPTIMIZATION_AUDIT.md) · [项目来源与致谢](ACKNOWLEDGEMENTS.md) · 交流群 1104690801
+[下载 Shiori 1.6.2](https://github.com/jingyueyueyueyue/Shiori/releases/download/v1.6.2/Shiori-1.6.2.apk) · [更新记录](CHANGELOG.md) · [优化审计](OPTIMIZATION_AUDIT.md) · [项目来源与致谢](ACKNOWLEDGEMENTS.md) · 交流群 1104690801
 
 ## 从书架开始
 
@@ -12,7 +12,7 @@ Shiori 是一款 Android 视觉小说启动器，内置 **Majiro、CatSystem2 �
 
 ## 选择引擎
 
-安装包适用于 **ARM64** 设备，可从 1.6.0 覆盖安装。安装前请保存进度并退出游戏。
+安装包适用于 **ARM64** 设备，可从 1.6.1 覆盖安装。安装前请保存进度并退出游戏。
 
 | 引擎 | 最低系统 | 使用提示 |
 | --- | --- | --- |
@@ -50,6 +50,8 @@ Shiori 1.6.0 已内置 EntisGLS，无需另装启动器。导入时选择包含�
 ## 构建与目录说明
 
 使用 JDK 17、Android SDK 36 和仓库内的 Gradle Wrapper。配置 `ANDROID_HOME` 或在 `local.properties` 中设置 `sdk.dir`，然后运行 `.\gradlew.bat :launcher:assembleDebug`。APK 位于 `launcher/build/outputs/apk/debug/`。
+
+开发者可运行 `python -B -X utf8 scripts/analysis/android_measurement.py protocol` 查看 Android 只读采集与基线比较协议。
 
 | 目录 | 内容 |
 | --- | --- |

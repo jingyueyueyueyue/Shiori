@@ -1,6 +1,6 @@
 {
   "status": "synced",
-  "apk_sha256": "46b75bb2251eb5e20e72fdb9ff6b6052557ba2eebfe50f5ff294eb239f40d923",
+  "apk_sha256": "38c99053f9ae5e2b8849915564c669d2d2f80376d26d0bbd1a3d34a3a0287607",
   "host_source_hashes": {
     "android/app/src/main/java/org/catsystem2/player/HostWire.java": "c1b88631c1672872360e76ff78ab4141326d9e6ce885ed66dc824bd816d04058",
     "android/app/src/main/cpp/bridge.c": "fc9ae2d0b0859589df877f8e0071ef7e1e7bcf55d77e6f4cd4dff40e09c32197",
@@ -17,8 +17,8 @@
     "lib/arm64-v8a/libavcodec.so": "1cbffe75de7cd2b143c64c52676e39040f3a6b72257b513385138fe1d6cec403",
     "lib/arm64-v8a/libavformat.so": "31ac32a2664ec02a085db8d36e94beee23ca5bc37664fdebf49a27eb26d65094",
     "lib/arm64-v8a/libavutil.so": "b1da0c467b45af27f70624f17993e470d894b7a99de8c2bdd006c8edbaeb945a",
-    "lib/arm64-v8a/libcs2_android.so": "57df93a67dd02b7731b2f37f9e33da25b3fb335b7e85c369523454ad16b23e12",
-    "lib/arm64-v8a/libcs2_android_bridge.so": "8ebf449e5c6b7b556423473141db25bb234f47832533640b881d4198b09c4644",
+    "lib/arm64-v8a/libcs2_android.so": "be8922fb804166c43811db18ca93bb4770244b3bcf08ec20627c1b786c8047b2",
+    "lib/arm64-v8a/libcs2_android_bridge.so": "ed5d90c45b210a454494a1aaf3162077e56a84d5e4ca6f03e79c18c1604691bb",
     "lib/arm64-v8a/libcs2_media.so": "aadcf243d0a7fe1d1c5684517d9db225130362a275f9b772bd5e391aa004f723",
     "lib/arm64-v8a/libswresample.so": "d8f933d4303d10c26c1c61f9cb21354c0a1005dffa8f0c67af50807f68de61b2",
     "lib/arm64-v8a/libswscale.so": "eda08df9d592af7cb0d68a807b08ee0d4539a862664a320cb4f7e4b7959cccbe",
@@ -62,7 +62,7 @@
     },
     {
       "name": "libcs2_android.so",
-      "bytes": 26340296
+      "bytes": 26340312
     },
     {
       "name": "libcs2_android_bridge.so",
@@ -84,8 +84,8 @@
   "external_launch_and_shared_hud_preserved": true,
   "native_payload_direct_byte_equal": true,
   "build_provenance": {
-    "source_sha256": "dd413e8d7a3f199d6f1b6f5ebd6e069e57555faf7b66b41685c76d8270cb1d9b",
-    "source_commit": "ea32d73cafa75644507f8e90e11d565d435bde3b",
+    "source_sha256": "8b1eacfb2cf4f13dd6ee76662181644b69d45e20aaae297361393be991acfec8",
+    "source_commit": "29c8a051c4f3f869e7d916210e43b996162922cf",
     "source_consistent": true
   }
 }
