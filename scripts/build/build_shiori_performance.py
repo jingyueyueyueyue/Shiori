@@ -35,6 +35,33 @@ def same_bytes(left,right):
             if not block:return True
 
 
+def verified_core(source, inputs):
+    receipt = json.loads((source / "reports/player_core_build.json").read_text(encoding="utf8"))
+    if (receipt.get("status") != "passed" or receipt.get("android") != "cross_compiled"
+            or receipt.get("input_sha256") != inputs):
+        raise RuntimeError("Majiro ARM64 core needs rebuilding from the current sources")
+    library = Path(receipt["android_library"])
+    if library.name != "libmajiro_core.so" or apk_sha256(library) != receipt.get("android_library_sha256"):
+        raise RuntimeError("Majiro core differs from its build receipt")
+    return library
+
+
+def verify_majiro_libraries(package, libraries, strip_tool, evidence):
+    verified = {}
+    for library in libraries:
+        stripped = evidence / ("stripped_" + library.name)
+        try:
+            shutil.copyfile(library, stripped)
+            subprocess.run([str(strip_tool), "--strip-unneeded", str(stripped)], check=True, capture_output=True)
+            entry = ARM64 + library.name
+            if package.read(entry) != stripped.read_bytes():
+                raise RuntimeError("Packaged native library differs from the verified stripped build: " + entry)
+            verified[entry] = apk_sha256(stripped)
+        finally:
+            stripped.unlink(missing_ok=True)
+    return verified
+
+
 def source_snapshot(app):
     return {path.relative_to(app).as_posix():file_metadata(path)
             for module in ("launcher","engine-majiro","engine-cs2","engine-entisgls","engine-performance")
@@ -67,8 +94,9 @@ def main():
         (evidence / "report.json").write_text(text, encoding="utf8")
         (ROOT / "reports/shiori_performance_build.json").write_text(text, encoding="utf8")
     try:
-        subprocess.run([sys.executable, '-B', '-X', 'utf8',
-                        str(app / 'scripts/tests/test_cs2_sync.py')], check=True)
+        for regression in ('test_cs2_sync.py', 'test_build_shiori_performance.py'):
+            subprocess.run([sys.executable, '-B', '-X', 'utf8',
+                            str(app / 'scripts/tests' / regression)], check=True)
         if args.sync_cs2 or args.cs2_source:
             transition_source = args.cs2_source.resolve().parent if args.cs2_source else local_inputs(
                 json.loads(RECEIPT.read_text(encoding="utf8")))[0].parent
@@ -114,16 +142,23 @@ def main():
         report['entisgls'], gls_payload = checked_payload()
         sys.path.insert(0, str(source / "scripts/build"))
         from build_android_game import native_inputs
+        from build_player_core import core_inputs
         if not args.reuse_native:
             with (evidence / "native.log").open("wb") as stream:
+                subprocess.run([sys.executable, "-B", "-X", "utf8", "scripts/build/build_player_core.py", "--android"],
+                               cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
                 subprocess.run([sys.executable, "-B", "-X", "utf8", "scripts/build/build_android_game.py"],
                                cwd=source, stdout=stream, stderr=subprocess.STDOUT, check=True)
         receipt = json.loads((source / "reports/android_game_build.json").read_text(encoding="utf8"))
         library = Path(receipt["library"])
-        if (receipt.get("input_snapshot")!=native_inputs() or
+        if (receipt.get("status") != "cross_compiled" or library.name != "libmajiro_game.so" or
+                receipt.get("input_snapshot")!=native_inputs() or
                 receipt.get("library_metadata")!=file_metadata(library)):
             raise RuntimeError("Native library inputs differ from its build receipt")
-        pairs = [(library, app / "engine-majiro/src/main/jniLibs/arm64-v8a/libmajiro_game.so")]
+        core_snapshot = core_inputs()
+        libraries = (library, verified_core(source, core_snapshot))
+        pairs = [(path, app / "engine-majiro/src/main/jniLibs/arm64-v8a" / path.name) for path in libraries]
+        report["majiro_native_sha256"] = {path.name: apk_sha256(path) for path in libraries}
         desktop_runtime = {"majiro_engine_identity.lua", "player_native_library.lua"}
         runtime_sources = sorted(path for path in (source / "player/runtime").glob("*.lua")
                                  if path.name not in desktop_runtime)
@@ -253,39 +288,33 @@ def main():
                             "--jdk", tools["java"], "--sdk", tools["sdk"]],
                            cwd=app, stdout=stream, stderr=subprocess.STDOUT, check=True)
         report["entisgls_host_checks"] = (evidence / "entisgls_host.log").read_text("utf8").strip()
-        if native_inputs() != receipt["input_snapshot"]:
+        if (native_inputs() != receipt["input_snapshot"] or core_inputs() != core_snapshot
+                or any(apk_sha256(path) != report["majiro_native_sha256"][path.name] for path in libraries)):
             raise RuntimeError("Native sources changed during packaging")
         if source_snapshot(app)!=tracked:
             raise RuntimeError("Shiori engine sources changed during packaging")
         metadata = json.loads((apk_folder / "output-metadata.json").read_text(encoding="utf8"))
         artifact, = metadata["elements"]
         apk = apk_folder / artifact["outputFile"]
-        stripped = evidence / "stripped_libmajiro_game.so"
-        try:
-            shutil.copyfile(library, stripped)
-            strip_tool = Path(tools["sdk"]) / "ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe"
-            subprocess.run([str(strip_tool), "--strip-unneeded", str(stripped)], check=True, capture_output=True)
-            with zipfile.ZipFile(apk) as package:
-                verify_package(package, gls_payload)
-                report["entisgls_packaged_files_byte_equal"] = sorted(gls_payload)
-                if package.read("lib/arm64-v8a/libmajiro_game.so")!=stripped.read_bytes():
-                    raise RuntimeError("Packaged native library differs from the verified stripped build")
-                expected = sorted("assets/runtime/" + path.name for path in runtime_sources)
-                packaged = sorted(name for name in package.namelist()
-                                  if name.startswith("assets/runtime/") and name.endswith(".lua"))
-                if packaged != expected:
-                    raise RuntimeError("Majiro runtime list differs from the source manifest: "
-                                       + repr(sorted(set(packaged) ^ set(expected))))
-                for path in runtime_sources:
-                    if package.read("assets/runtime/"+path.name)!=path.read_bytes():
-                        raise RuntimeError("Packaged runtime differs: "+path.name)
-                for name, data in cs2_payload.items():
-                    if package.read(name) != data:
-                        raise RuntimeError('Packaged CS2 payload differs from the pinned APK: ' + name)
-                report['cs2_packaged_libraries_byte_equal'] = sorted(cs2_libraries)
-                report['cs2_packaged_license_files_byte_equal'] = sorted(cs2_payload.keys() - cs2_libraries)
-        finally:
-            stripped.unlink(missing_ok=True)
+        strip_tool = Path(tools["sdk"]) / "ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-strip.exe"
+        with zipfile.ZipFile(apk) as package:
+            verify_package(package, gls_payload)
+            report["entisgls_packaged_files_byte_equal"] = sorted(gls_payload)
+            report["majiro_packaged_sha256"] = verify_majiro_libraries(package, libraries, strip_tool, evidence)
+            expected = sorted("assets/runtime/" + path.name for path in runtime_sources)
+            packaged = sorted(name for name in package.namelist()
+                              if name.startswith("assets/runtime/") and name.endswith(".lua"))
+            if packaged != expected:
+                raise RuntimeError("Majiro runtime list differs from the source manifest: "
+                                   + repr(sorted(set(packaged) ^ set(expected))))
+            for path in runtime_sources:
+                if package.read("assets/runtime/"+path.name)!=path.read_bytes():
+                    raise RuntimeError("Packaged runtime differs: "+path.name)
+            for name, data in cs2_payload.items():
+                if package.read(name) != data:
+                    raise RuntimeError('Packaged CS2 payload differs from the pinned APK: ' + name)
+            report['cs2_packaged_libraries_byte_equal'] = sorted(cs2_libraries)
+            report['cs2_packaged_license_files_byte_equal'] = sorted(cs2_payload.keys() - cs2_libraries)
         output = args.output.resolve() if args.output else ROOT / "output/shiori" / f"Shiori-{artifact['versionName']}-verified-debug.apk"
         signer = Path(tools["sdk"]) / "build-tools/36.0.0/apksigner.bat"
         verification = subprocess.run([str(signer), "verify", "--print-certs", str(apk)],

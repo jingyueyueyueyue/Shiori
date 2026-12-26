@@ -138,6 +138,30 @@ public final class ShioriStage2MediaIntegrationChecks {
         GameBridge.assetMode = false;
     }
 
+    static void shortVoice() throws Exception {
+        for (int samples : new int[]{47999, 48000, 24000}) {
+            byte[] data = member(144, true);
+            for (int i = 0; i < 4; ++i) data[12 + i] = (byte)(samples >>> (24 - 8 * i));
+            String path = region("short" + samples + ".adx", data, 64);
+            PspOriginalAudio.failPcm = samples == 24000;
+            PspOriginalAudio.lastDataSourcePath = null;
+            GameBridge.audio("play", "voice", path, "", false, 1000, 0, 0, 0, false);
+            MediaPlayer player = GameBridge.players.get("voice");
+            check(player.asyncCalls == 1 && GameBridge.pinnedAudioFiles().contains(path),
+                "voice did not keep original input through preparation");
+            if (samples == 47999) {
+                check(player.pathCalls == 1 && GameBridge.pinnedAudioFiles().contains(path + ".pcm.wav"),
+                    "short voice did not retain the decoded PCM file");
+            } else {
+                check(path.equals(PspOriginalAudio.lastDataSourcePath) && player.pathCalls == 0,
+                    "one-second voice or failed PCM decode did not stream");
+            }
+            stop("voice");
+            check(player.released && GameBridge.pinnedAudioFiles().isEmpty(), "short voice pin leaked");
+        }
+        PspOriginalAudio.failPcm = false;
+    }
+
     static void criWithLegacyExtension() throws Exception {
         byte[] adx = member(160, true);
         adx[4] = 3;
@@ -215,11 +239,45 @@ public final class ShioriStage2MediaIntegrationChecks {
             "loop stop leaked lease/request/pins");
     }
 
+    static void archiveBatch() throws Exception {
+        GameBridge.resolvedFd = source(member(96, false), 0);
+        GameBridge.resolvedUri = Uri.parse("content://test/a.arc");
+        GameBridge.opened.clear();
+        try (GameBridge.ArchiveBatch batch = new GameBridge.ArchiveBatch()) {
+            check(batch.size("a") == 128 && batch.size("a") == 128, "archive length reused");
+            batch.size("inactive");
+            check(batch.register("a") == GameBridge.opened.get(0) && GameBridge.opened.size() == 2,
+                  "migration, comparison and registration share the descriptor");
+            batch.transfer();
+        }
+        check(GameBridge.opened.get(0).detached && !GameBridge.opened.get(0).closed, "active archive transferred");
+        check(GameBridge.opened.get(1).closed && !GameBridge.opened.get(1).detached, "inactive archive closed");
+        GameBridge.opened.clear();
+        try (GameBridge.ArchiveBatch batch = new GameBridge.ArchiveBatch()) {
+            for (int i = 0; i <= 64; i++) batch.size("x" + i);
+            check(GameBridge.opened.get(64).closed && !GameBridge.opened.get(63).closed, "bounded pre-open");
+            batch.register("x0");
+            Os.sizes.put(GameBridge.resolvedFd, 129L);
+            try {
+                batch.register("x64");
+                throw new AssertionError("changed archive length was accepted");
+            } catch (java.io.IOException expected) {
+                check(expected.getMessage().contains("length changed"), "reopened archive revalidated");
+            }
+        }
+        check(GameBridge.opened.size() == 66 && GameBridge.opened.stream().allMatch(fd -> fd.closed && !fd.detached),
+              "late failure releases all pending and registered archives");
+        GameBridge.resolvedUri = null;
+        GameBridge.opened.clear();
+    }
+
     public static void main(String[] args) throws Exception {
         File root = new File(args[0]); root.mkdirs();
         GameBridge.context = new Context(root);
+        archiveBatch();
         directOgg(root);
         criAndAsset();
+        shortVoice();
         criWithLegacyExtension();
         reusableSound();
         loopPromotion();

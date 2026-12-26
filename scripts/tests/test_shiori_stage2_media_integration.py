@@ -42,6 +42,8 @@ STUBS["android/os/ParcelFileDescriptor.java"] = STUBS["android/os/ParcelFileDesc
   return new ParcelFileDescriptor(fd,size);
  }
  public static int fdOf(java.io.FileDescriptor descriptor){return descriptors.get(descriptor).fd;}
+ public boolean detached;
+ public int detachFd(){if(detached||closed)throw new IllegalStateException();detached=true;return fd;}
  public int getFd(){""")
 STUBS["android/system/Os.java"] = """package android.system;
 import java.io.IOException;import java.io.RandomAccessFile;import java.util.HashMap;
@@ -111,7 +113,11 @@ public final class GameBridge {
  static android.net.Uri resolvedUri;static int resolvedFd;
  static android.net.Uri resolve(String name){return resolvedUri;}
  static InputStream openInput(android.net.Uri uri){return new ByteArrayInputStream(Os.sources.get(resolvedFd));}
- static ParcelFileDescriptor openDescriptor(android.net.Uri uri)throws Exception{return ParcelFileDescriptor.fromFd(resolvedFd);}
+ static final ArrayList<ParcelFileDescriptor> opened=new ArrayList<>();
+ static ParcelFileDescriptor openDescriptor(android.net.Uri uri)throws Exception{
+  ParcelFileDescriptor fd=ParcelFileDescriptor.fromFd(resolvedFd);opened.add(fd);return fd;
+ }
+ static long resourceLength(Uri uri,ParcelFileDescriptor fd){return fd.getStatSize();}
  static final HashMap<String,java.io.File> mediaFiles=new HashMap<>();
  static void setMediaError(String value){mediaError=value;}
  static void wakeGame(){}
@@ -153,6 +159,12 @@ final class PspOriginalAudio {
  static Set<String> lastTrimKeep=Collections.emptySet();
  // ALGORITHMS
  static long duration(String path)throws IOException{++durationCalls;return originalDuration(path);}
+ static boolean failPcm;
+ static String playbackFile(String path,Set<String> keep)throws IOException{
+  if(!keep.contains(path))throw new AssertionError("original voice lease missing");
+  if(failPcm)throw new IOException("simulated PCM decoder error");
+  return path+".pcm.wav";
+ }
  static int sampleRate(String path)throws IOException{++sampleRateCalls;return originalSampleRate(path);}
  static void setDataSource(android.media.MediaPlayer player,String path){
   lastDataSourcePlayer=player;lastDataSourcePath=path;
@@ -182,7 +194,12 @@ def main():
     original_audio(generated)
     bridge_path = ROOT / "engine-majiro/src/main/java/org/majiro/player/GameBridge.java"
     bridge = bridge_path.read_text(encoding="utf8")
+    batch = "private static final class ArchiveBatch"
+    standalone = (SOURCE / "player/android/src/org/majiro/player/GameBridge.java").read_text(encoding="utf8")
+    if block(bridge, batch) != block(standalone, batch):
+        raise RuntimeError("Archive descriptor ownership differs from standalone Majiro")
     signatures = (
+        batch,
         "private static boolean directAudioSource(", "public static String cacheMediaFile(",
         "private static InputStream mediaRegion(",
         "public static String cacheMediaRegion(",
@@ -199,6 +216,7 @@ def main():
         "private static MediaPlayer currentAudio(",
     )
     production = "\n".join(block(bridge, signature) for signature in signatures)
+    production = production.replace(batch, "static final class ArchiveBatch")
     production = production.replace("private static boolean directAudioSource(", "static boolean directAudioSource(")
     production = production.replace("private static void setAudioSource(", "static void setAudioSource(")
     production = production.replace("private static java.util.Set<String> pinnedAudioFiles(",
@@ -263,8 +281,10 @@ def main():
     report = {
         "status": "passed", "timestamp": stamp.isoformat(timespec="seconds"),
         "checks": measured["checks"], "device_accessed": False,
+        "archive_batch": "shared standalone implementation, 64 pending descriptors, reopen validation, failure cleanup and transfer",
         "scope": "merged production GameBridge/MediaSourceRegistry/MediaCache/AudioLifecycle with desktop Android stubs; real CRI header duration/sampleRate algorithms; CRI native decode and device playback not executed",
         "direct_ogg": "descriptor offset/length plus prepareAsync",
+        "short_voice": "999 ms PCM pin and release, 1000 ms streaming and decoder failure fallback",
         "cri_and_asset": "materialized files including CRI headers wrapped as WAV or OGG; CRI duration=2000ms/sampleRate=48000 fast paths",
         "system_sound": "completed WAV reused without another prepareAsync; final stop releases pins/player",
         "movie_stop": "Shiori stopAndWait preserved",

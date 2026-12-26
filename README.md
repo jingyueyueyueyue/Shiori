@@ -2,7 +2,7 @@
 
 Shiori 是一款 Android 视觉小说启动器，内置 **Majiro、CatSystem2 和 EntisGLS** 三个引擎。选择本地游戏目录即可导入，无需把整份游戏复制到应用里。请自行准备游戏文件。
 
-[下载 Shiori 1.6.0](https://github.com/jingyueyueyueyue/Shiori/releases/download/v1.6.0/Shiori-1.6.0.apk) · [更新记录](CHANGELOG.md) · [项目来源与致谢](ACKNOWLEDGEMENTS.md) · 交流群 1104690801
+[下载 Shiori 1.6.1](https://github.com/jingyueyueyueyue/Shiori/releases/download/v1.6.1/Shiori-1.6.1.apk) · [更新记录](CHANGELOG.md) · [优化审计](OPTIMIZATION_AUDIT.md) · [项目来源与致谢](ACKNOWLEDGEMENTS.md) · 交流群 1104690801
 
 ## 从书架开始
 
@@ -12,7 +12,7 @@ Shiori 是一款 Android 视觉小说启动器，内置 **Majiro、CatSystem2 �
 
 ## 选择引擎
 
-安装包适用于 **ARM64** 设备，可从 1.5.9 覆盖安装。安装前请保存进度并退出游戏。
+安装包适用于 **ARM64** 设备，可从 1.6.0 覆盖安装。安装前请保存进度并退出游戏。
 
 | 引擎 | 最低系统 | 使用提示 |
 | --- | --- | --- |
